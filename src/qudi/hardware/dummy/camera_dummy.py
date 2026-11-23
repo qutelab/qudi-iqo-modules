@@ -51,16 +51,29 @@ class CameraDummy(CameraInterface):
     _acquiring = False
     _exposure = ConfigOption('exposure', .1)
     _gain = ConfigOption('gain', 1.)
+    
+    _connected=False
 
     def on_activate(self):
         """ Initialisation performed during activation of the module.
         """
-        pass
+        self.connect()
 
     def on_deactivate(self):
         """ Deinitialisation performed during deactivation of the module.
         """
         self.stop_acquisition()
+        self.disconnect()
+
+    def connect(self):
+        self._connected=True
+
+    def disconnect(self):
+        self._connected=False
+
+    @property
+    def connected(self):
+        return self._connected
 
     def get_name(self):
         """ Retrieve an identifier of the camera that the GUI can print

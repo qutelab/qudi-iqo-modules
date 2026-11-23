@@ -131,6 +131,9 @@ class SpectrometerGui(GuiBase):
         self._mw.settings_widget.camera_cooler_toggle.sigStateChanged.connect(
             lambda state: setattr(self._spectrometer_logic(), 'camera_cooler_on', state=='Cooling ON')
         )
+        self._mw.settings_widget.spec_connect_toggle.sigStateChanged.connect(
+            lambda state: self._spectrometer_logic().spectrometer().connect() if state=='Connected' else self._spectrometer_logic().spectrometer().disconnect()
+        )
         self._mw.settings_widget.exposure_time_set.setToolTip('Press Enter to apply')
         self._mw.settings_widget.exposure_time_set.editingFinished.connect(
             lambda : setattr(self._spectrometer_logic(), 'exposure_time', self._mw.settings_widget.exposure_time_set.value())
@@ -193,6 +196,7 @@ class SpectrometerGui(GuiBase):
         self._mw.data_widget.target_point.sigLineMoved.disconnect()
 
         self._mw.settings_widget.camera_cooler_toggle.sigStateChanged.disconnect()
+        self._mw.settings_widget.spec_connect_toggle.sigStateChanged.disconnect()
         self._mw.settings_widget.exposure_time_set.editingFinished.disconnect()
         self._mw.settings_widget.central_wavelength_set.editingFinished.disconnect()
         self._mw.settings_widget.grating_set.currentTextChanged.disconnect()
@@ -402,6 +406,7 @@ class SpectrometerGui(GuiBase):
     def get_settings(self):
         self.update_temperature()        
         self._mw.settings_widget.camera_cooler_toggle.setChecked(self._spectrometer_logic().camera_cooler_on)
+        self._mw.settings_widget.spec_connect_toggle.setChecked(self._spectrometer_logic().spectrometer().connected)
         self._mw.settings_widget.exposure_time_set.setValue(float(self._spectrometer_logic().exposure_time))
         self._mw.settings_widget.central_wavelength_set.setValue(float(self._spectrometer_logic().wavelength))
         grating = self._spectrometer_logic().grating_dict['by_index'][self._spectrometer_logic().grating]

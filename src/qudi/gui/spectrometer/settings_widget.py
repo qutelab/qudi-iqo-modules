@@ -49,7 +49,10 @@ class SpectrometerSettingsWidget(QtWidgets.QWidget):
         main_layout.addWidget(self.cam_temp_display,0,0,1,2)
 
         self.camera_cooler_toggle = ToggleSwitch(state_names=('Cooling OFF', 'Cooling ON'))
-        main_layout.addWidget(self.camera_cooler_toggle,0,2,1,2)
+        main_layout.addWidget(self.camera_cooler_toggle,0,2,1,1)
+
+        self.spec_connect_toggle = ToggleSwitch(state_names = ("Disconnected", "Connected"))
+        main_layout.addWidget(self.spec_connect_toggle,0,3,1,1)
 
         self.exposure_time_set = QtWidgets.QDoubleSpinBox()
         self.exposure_time_set.setSuffix(' s')

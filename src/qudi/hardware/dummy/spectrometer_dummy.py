@@ -67,17 +67,31 @@ class SpectrometerDummy(SpectrometerInterface):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._exposure = 0.5
+        self._connected=False
 
     def on_activate(self):
         """ Activate module.
         """
+        self.connect()
         self.grating_dict = self._get_grating_dict()
         self.load_calibration()
 
     def on_deactivate(self):
         """ Deactivate module.
         """
-        pass
+        self.disconnect()
+
+    def connect(self):
+        print('Spectrometer connected')
+        self._connected=True
+
+    def disconnect(self):
+        print('Spectrometer disconnected')
+        self._connected=False
+
+    @property
+    def connected(self):
+        return self._connected
 
     def record_spectrum(self):
         """ Record a dummy spectrum.

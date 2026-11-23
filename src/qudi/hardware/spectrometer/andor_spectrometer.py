@@ -93,12 +93,48 @@ class AndorSpectrometer(SpectrometerInterface):
         
         self._spectrometer = None
         self._output_port_cached = None
+        self._connected = False
 
     def on_activate(self):
         """ Activate module.
         """
+        self.connect()
+
+
+    def on_deactivate(self):
+        """ Deactivate module.
+        """
+        self.disconnect()
+
+    def connect(self):
+        if self._connected:
+            return
         if self._camera_direct is None and self._camera_side is None:
             raise RuntimeError("Cannot load spectrometer, no camera configured")
+        
+        self._connected=False
+        camera_connected=False
+        if self._camera_direct is not None:
+            if not self._camera_direct().connected:
+                self._camera_direct().connect()
+                if self._camera_direct().connected:
+                    camera_connected=True
+                else:
+                    self.log.warning(f'Spectrometer cannot connect to camera_direct')
+            else:
+                camera_connected=True
+        if self._camera_side is not None:
+            if not self._camera_side().connected:
+                self._camera_side().connect()
+                if self._camera_direct().connected:
+                    camera_connected=True
+                else:
+                    self.log.warning(f'Spectrometer cannot connect to camera_side')
+            else:
+                camera_connected=True
+        if not camera_connected:
+            self.log.warning('Unable to connect to spectrometer, no camera available')
+            return
         try:
             self._dll = cdll.LoadLibrary(self._dll_location)
             self._dll.ShamrockInitialize(self._ini_location)
@@ -109,16 +145,28 @@ class AndorSpectrometer(SpectrometerInterface):
             
             self.load_calibration()
             self.grating_dict = self._get_grating_dict()
-            self.connected=True
+            self._connected=True
         except Exception as e:
             self.log.warning(f'Unable to connect to Spectrometer, restart andor_spectrometer module to retry: {e}')
-            self.connected=False
 
-    def on_deactivate(self):
-        """ Deactivate module.
-        """
-        self._dll.ShamrockClose()
-        self.connected=False
+    def disconnect(self):
+        try:
+            if self._connected:
+                self._dll.ShamrockClose()
+                self._connected=False
+        except Exception as e:
+            self.log.warning(f'Error disconnecting spectrometer: {e}')
+    
+        if self._camera_direct is not None:
+            if self._camera_direct().connected:
+                self._camera_direct().disconnect()
+        if self._camera_side is not None:
+            if self._camera_side().connected:
+                self._camera_side().disconnect()
+
+    @property
+    def connected(self):
+        return self._connected
 
     def record_spectrum(self):
         """ Record spectrum from Andor spectrometer.
