@@ -99,8 +99,8 @@ class SpectrometerLogic(LogicBase):
           @param dict kwargs: optional parameters
         """
         super().__init__(**kwargs)
-        self.refractive_index_air = 1.00028823
-        self.speed_of_light = 2.99792458e8 / self.refractive_index_air
+        self.refractive_index_air = 1.0002755  # For frequency conversion, As used in wavemeter at 737 nm, # TODO: Check if wavemeter value changes with air pressure or wavelength.
+        self.speed_of_light = 299_792_458 / self.refractive_index_air
         self._fit_config_model = None
         self._fit_container = None
 

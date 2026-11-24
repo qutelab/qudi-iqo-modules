@@ -28,11 +28,11 @@ from typing import Union
 from qudi.util.mutex import Mutex
 from qudi.core.configoption import ConfigOption
 from qudi.interface.process_control_interface import ProcessControlConstraints
-from qudi.interface.process_control_interface import ProcessControlInterface
+from qudi.interface.process_control_interface import ProcessSetpointInterface
 from qudi.interface.mixins.process_control_switch import ProcessControlSwitchMixin
 
 
-class ProcessControlDummy(ProcessControlSwitchMixin, ProcessControlInterface):
+class ProcessControlDummy(ProcessControlSwitchMixin, ProcessSetpointInterface):
     """ A dummy class to emulate a process control device (setpoints and process values)
 
     Example config for copy-paste:
@@ -50,6 +50,14 @@ class ProcessControlDummy(ProcessControlSwitchMixin, ProcessControlInterface):
                     limits: [-10.0, 10.0]
                     dtype: float
             setpoint_channels:
+                ao0:
+                    unit: 'V'
+                    limits: [-10.0, 10.0]
+                    dtype: float
+                ao1:
+                    unit: 'V'
+                    limits: [-10.0, 10.0]
+                    dtype: float
                 Current:
                     unit: 'A'
                     limits: [-5, 5]

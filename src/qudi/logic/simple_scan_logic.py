@@ -36,6 +36,7 @@ from qudi.core.configoption import ConfigOption
 from qudi.core.statusvariable import StatusVar
 from qudi.util.datastorage import TextDataStorage
 from qudi.interface.finite_sampling_input_interface import FiniteSamplingInputInterface
+from qudi.interface.process_control_interface import ProcessSetpointInterface
 from qudi.util.enums import SamplingOutputMode
 
 #Below list all interfaces  used for control, make sure to add to connections and program a class with required function links.
@@ -51,21 +52,27 @@ class SimpleScanLogic(LogicBase):
     This is the Logic class for simple device scans, e.g. laser piezo.
     Each scan device must be configured in on_activate.
 
-    example config for copy-paste:
+    example config for copy-paste: (all connectors optional for unused/unavailable devices)
 
     simple_scan_logic:
         module.Class: 'simple_scan_logic.SimpleScanLogic'
         connect:
+            analog_out_device: process_control_dummy  #Analog output module
             laser: laser_dummy  #Which laser to use for power scanning
             laser_piezo: laser_dummy  #Which laser to use for piezo scanning
             wavemeter: wavemeter_dummy  #For use with laser_piezo scanning
             microwave: microwave_dummy
             data_scanner: finite_sampling_input_dummy
             awg: simple_awg_logic
+        options: 
+            analog_out_channels: #list of scannable analog output channel names. If not provided, uses all available.
+                - ao0
+                - ao1
     """
 
     # declare connectors
     _data_scanner = Connector(name='data_scanner', interface=FiniteSamplingInputInterface)
+    _analog_out_device = Connector(name='analog_out_device', interface=ProcessSetpointInterface)
     _laser = Connector(name='laser', interface=SimpleLaserInterface, optional=True)
     _laser_piezo = Connector(name='laser_piezo', interface=SimpleLaserInterface, optional=True)
     _wavemeter = Connector(name='wavemeter', interface='DataInStreamInterface', optional=True)
@@ -74,6 +81,7 @@ class SimpleScanLogic(LogicBase):
     _powermeter = Connector(name='powermeter', interface='ProcessValueInterface', optional=True)
 
     # declare config options
+    _analog_out_channels = ConfigOption(name='analog_out_channels', default=[])
     _save_thumbnails = ConfigOption(name='save_thumbnails', default=True)
 
     # declare status variables
@@ -302,6 +310,7 @@ class SimpleScanLogic(LogicBase):
                         set_func, value, constraint, unit = val
                     else:
                         raise RuntimeError(f'Unexpected length of values for static_set_paramters, must be 3 or 4')
+                    
                     if constraint:
                         if type(constraint) == tuple:
                             if value<constraint[0] or value>constraint[1]:
@@ -312,7 +321,10 @@ class SimpleScanLogic(LogicBase):
                         else:
                             raise NotImplementedError(f'Constraint type {type(constraint)} not implemented.')
                     #print('Setting static parameter', label, 'to', value, unit)
-                    set_func(value)
+                    if type(set_func)==str:
+                        setattr(self._parent,set_func,value)
+                    else:
+                        set_func(value)
                     self._parent._device_settings_store[self.name][label] = value
                     self._metadata[f'{label} ({unit})'] = value
 
@@ -404,7 +416,12 @@ class SimpleScanLogic(LogicBase):
         # y_len: If y_getter is used, how many values does it return?
         # data_labels/units, One for x and each included y value
         # static_read_parameters: Dict of Label: (read function, unit) for any parameters that are static across the scan
-        # static_set_parameters: Dict of Label: (set function, default_value, unit) for any parameters that are static across the scan
+        # static_set_parameters: Dict of Label: (set function/str(parameter), default_value, unit) OR 
+        #                                       (set function/str(parameter), default_value, unit, constraint) 
+        #                                       for any parameters that are static across the scan. 
+        #                                       First entry can be a function or the name (str) of a parameter within self.
+        #                                       Constraint can be a tuple to represent a range, or a list to represent a choice of values.
+        #                                           
         # These will be included in the data header and saved with the data
         # (start/end)_function: Called at start and end of scan, e.g. power on/off if necessary.
         # dependencies: Optional, List of what modules are required for operation. str of variable name e.g. '_laser'
@@ -415,10 +432,27 @@ class SimpleScanLogic(LogicBase):
         def enable_daq_internal_clock(self): #Ensure enable clock enabled for non-gated/pulsed measurements.
             self._data_scanner().set_external_clock(False,False,False)
 
+        if self._analog_out_device.is_connected:
+            if len(self._analog_out_channels)==0:
+                self._analog_out_channels = list(self._analog_out_device()._setpoints.keys())
+            if len(self._analog_out_channels)>0:
+                self._analog_out_channel_select = self._analog_out_channels[0]
+                self.analogOutScanner = self.ScanDevice("Analog Out Scanner",
+                        lambda x: self._analog_out_device().set_setpoint(channel=getattr(self,'_analog_out_channel_select'), value=x),
+                        data_labels=['Voltage'], # x, y1, y2,...
+                        data_units=['V'],
+                        static_read_parameters={},
+                        static_set_parameters={"Analog Output Channel": (
+                            '_analog_out_channel_select',self._analog_out_channel_select,None,self._analog_out_channels)}, 
+                        start_function=lambda : (enable_daq_internal_clock(self), self._analog_out_device().set_activity_state(self._analog_out_channel_select,True)),
+                        end_function=lambda : self._analog_out_device().set_activity_state(self._analog_out_channel_select,False),
+                        dependencies=['_analog_out_device'],
+                        parent = self
+                )
+
         if self._laser.is_connected:
             self.laserScanner = self.ScanDevice('Laser',
                     self._laser().scanning_set_power,
-                    #lambda : self._laser().get_power(),
                     data_labels=[self._laser().scanning_power_name], # x, y1, y2,...
                     data_units=[self._laser().scanning_power_unit],
                     static_read_parameters={},
@@ -439,7 +473,9 @@ class SimpleScanLogic(LogicBase):
                 #print(f'WM Taking last {sum(time_cut)}/{len(time_cut)} points.')
                 data = data[time_cut]
                 data_mean, data_std = np.mean(data), np.std(data)
-                data_F = 299_792_458/data_mean
+                refractive_index = 1. # Value reported from wavemeter is vacuum-corrected wavelength. Correction used at 737 is ~ 1.0002755.
+                speed_of_light = 299_792_458 / refractive_index
+                data_F = speed_of_light/data_mean
                 return data_mean, data_std, data_F
 
             self.laserPiezoScanner = self.ScanDevice('Laser_Piezo',
@@ -524,9 +560,9 @@ class SimpleScanLogic(LogicBase):
                     data_units=['Hz',''],
                     static_read_parameters={},
                     static_set_parameters={'RF Power': (lambda power: setattr(self._microwave(), 'cw_power', power), -60, 'dBm'),
-                                        'Ratio Numerator': (lambda channel: setattr(self,'_pulsed_numerator_channel', channel), 
+                                        'Ratio Numerator': ('_pulsed_numerator_channel',   #lambda channel: setattr(self,'_pulsed_numerator_channel', channel)
                                                             self._pulsed_numerator_channel, '', scanner_channels_G),
-                                        'Ratio Denominator': (lambda channel: setattr(self,'_pulsed_denominator_channel', channel), 
+                                        'Ratio Denominator': ('_pulsed_denominator_channel', #lambda channel: setattr(self,'_pulsed_denominator_channel', channel), 
                                                                 self._pulsed_denominator_channel, '', scanner_channels_G),},
                     start_function=lambda : _pulsed_start_scan(self),
                     end_function=lambda : _pulsed_end_scan(self),
@@ -541,9 +577,9 @@ class SimpleScanLogic(LogicBase):
                 static_read_parameters={},
                 static_set_parameters={'RF Power': (lambda power: setattr(self._microwave(), 'cw_power', power), -60, 'dBm'),
                                     'Frequency': (lambda frequency: setattr(self._microwave(), 'cw_frequency', frequency), 2.7e9, 'Hz'),
-                                    'Ratio Numerator': (lambda channel: setattr(self,'_pulsed_numerator_channel', channel), 
+                                    'Ratio Numerator': ('_pulsed_numerator_channel', #lambda channel: setattr(self,'_pulsed_numerator_channel', channel), 
                                                         self._pulsed_numerator_channel, '', scanner_channels_G),
-                                    'Ratio Denominator': (lambda channel: setattr(self,'_pulsed_denominator_channel', channel), 
+                                    'Ratio Denominator': ('_pulsed_denominator_channel', #lambda channel: setattr(self,'_pulsed_denominator_channel', channel), 
                                                             self._pulsed_denominator_channel, '', scanner_channels_G),},
                 start_function=lambda : _pulsed_start_scan(self),
                 end_function=lambda : _pulsed_end_scan(self),
