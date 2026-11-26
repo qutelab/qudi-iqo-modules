@@ -1164,7 +1164,7 @@ class SimpleScanLogic(LogicBase):
                 fit_result = [None]*signal_data.shape[-1]
 
         # Create figure
-        fig, (ax_signal, ax_raw) = plt.subplots(nrows=2, ncols=1)
+        fig, (ax_signal, ax_raw) = plt.subplots(nrows=2, ncols=1,figsize=(15,12))
         for ii in range(signal_data.shape[-1]):
             signal_x_data = signal_data[:,xidx,ii]
             signal_y_data = signal_data[:,yidx,ii]
@@ -1225,7 +1225,7 @@ class SimpleScanLogic(LogicBase):
                                       extent=[min(x_data),
                                               max(x_data),
                                               -0.5,
-                                              y_data.shape[1] - 0.5],
+                                              y_data.shape[0] - 0.5],
                                       aspect='auto',
                                       interpolation='nearest')
         ax_raw.set_xlabel(x_label)

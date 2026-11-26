@@ -22,7 +22,7 @@ If not, see <https://www.gnu.org/licenses/>.
 __all__ = ['SpectrometerGui']
 
 import importlib
-from PySide6 import QtCore
+from PySide6 import QtCore, QtWidgets
 
 from qudi.core.module import GuiBase
 from qudi.core.connector import Connector
@@ -89,8 +89,8 @@ class SpectrometerGui(GuiBase):
         self._mw.control_widget.acquire_button.clicked.connect(self.acquire_spectrum)
         self._mw.control_widget.spectrum_live_button.clicked.connect(self.live_spectrum)
         self._mw.control_widget.background_button.clicked.connect(self.acquire_background)
-        self._mw.action_save_spectrum.triggered.connect(lambda : self._spectrometer_logic().save_spectrum_data(background=False))
-        self._mw.action_save_background.triggered.connect(lambda : self._spectrometer_logic().save_spectrum_data(background=True))
+        self._mw.action_save_spectrum.triggered.connect(lambda : self.save_data(background=False))
+        self._mw.action_save_background.triggered.connect(lambda : self.save_data(background=True))
         self._mw.control_widget.background_correction_switch.sigStateChanged.connect(
             self.background_correction_changed
         )
@@ -309,6 +309,12 @@ class SpectrometerGui(GuiBase):
                                                    y=fit_results.high_res_best_fit[1])
         else:
             self._mw.data_widget.fit_curve.setData(x=[], y=[])
+
+    def save_data(self, background):
+        file_path = self._spectrometer_logic().save_spectrum_data(background=background)
+        QtWidgets.QMessageBox.information(
+                    self._mw, 'File saved', f"File saved to '{file_path}'"
+                )
 
     def acquire_spectrum(self):
         if not self._spectrometer_logic().acquisition_running:

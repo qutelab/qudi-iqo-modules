@@ -23,7 +23,7 @@ __all__ = ['SimpleScanGui']
 
 import importlib
 import numpy as np
-from PySide6 import QtCore
+from PySide6 import QtCore, QtWidgets
 
 from qudi.core.module import GuiBase
 from qudi.core.connector import Connector
@@ -59,7 +59,7 @@ class SimpleScanGui(GuiBase):
     _sigStartScan = QtCore.Signal()
     _sigStopScan = QtCore.Signal()
     _sigContinueScan = QtCore.Signal()
-    _sigSaveData = QtCore.Signal(str)
+    #_sigSaveData = QtCore.Signal(str)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -153,16 +153,16 @@ class SimpleScanGui(GuiBase):
         self._sigContinueScan.connect(
             logic.continue_scan, QtCore.Qt.ConnectionType.QueuedConnection
         )
-        self._sigSaveData.connect(
-            logic.save_data, QtCore.Qt.ConnectionType.QueuedConnection
-        )
+        # self._sigSaveData.connect(
+        #     logic.save_data, QtCore.Qt.ConnectionType.QueuedConnection
+        # )
 
     def __disconnect_gui_signals(self):
         logic = self._simple_scan_logic()
         self._sigStartScan.disconnect(logic.start_scan)
         self._sigStopScan.disconnect(logic.stop_scan)
         self._sigContinueScan.disconnect(logic.continue_scan)
-        self._sigSaveData.disconnect(logic.save_data)
+        #self._sigSaveData.disconnect(logic.save_data)
 
     def __connect_control_signals(self):
         """Connect main window toolbar actions and dock widget parameter signals."""
@@ -276,7 +276,12 @@ class SimpleScanGui(GuiBase):
     @QtCore.Slot()
     def _save_clicked(self):
         tag = self._mw.save_nametag_lineedit.text().strip() or None
-        self._sigSaveData.emit(tag if tag is not None else '')
+        #self._sigSaveData.emit(tag if tag is not None else '')
+        file_path = self._simple_scan_logic().save_data(tag if tag is not None else '')
+        QtWidgets.QMessageBox.information(
+            self._mw, 'File saved', f"File saved to '{file_path}'"
+        )
+
 
     # ── Logic → GUI update slots ──────────────────────────────────────────────
 
