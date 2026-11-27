@@ -253,8 +253,8 @@ class DoubleGaussian(FitModelBase):
         else:
             data_smoothed, filter_width = data,1
         leveled_data_smooth, offset = correct_offset_histogram(data_smoothed,
-                                                               bin_width=2 * filter_width)
-        estimate, limits = estimate_double_peaks(leveled_data_smooth, x, filter_width)
+                                                               bin_width=max(2 * filter_width,len(data_smoothed)//50))
+        estimate, limits = estimate_quad_peaks(leveled_data_smooth, x, max(filter_width,4))
 
         params = self.make_params()
         params['amplitude_1'].set(value=estimate['height'][0],
@@ -324,8 +324,8 @@ class TripleGaussian(FitModelBase):
         else:
             data_smoothed, filter_width = data,1
         leveled_data_smooth, offset = correct_offset_histogram(data_smoothed,
-                                                               bin_width=2 * filter_width)
-        estimate, limits = estimate_triple_peaks(leveled_data_smooth, x, filter_width)
+                                                               bin_width=max(2 * filter_width,len(data_smoothed)//50))
+        estimate, limits = estimate_quad_peaks(leveled_data_smooth, x, max(filter_width,4))
 
         params = self.make_params()
         params['amplitude_1'].set(value=estimate['height'][0],
@@ -411,10 +411,13 @@ class QuadGaussian(FitModelBase):
         else:
             data_smoothed, filter_width = data,1
         leveled_data_smooth, offset = correct_offset_histogram(data_smoothed,
-                                                               bin_width=2 * filter_width)
-        estimate, limits = estimate_quad_peaks(leveled_data_smooth, x, filter_width)
+                                                               bin_width=max(2 * filter_width,len(data_smoothed)//50))
+        estimate, limits = estimate_quad_peaks(leveled_data_smooth, x, max(filter_width,4))
 
         params = self.make_params()
+        params['offset'].set(value=offset,
+                                min=-np.inf,
+                                max=np.inf)
         params['amplitude_1'].set(value=estimate['height'][0],
                                 min=limits['height'][0][0],
                                 max=limits['height'][0][1])
