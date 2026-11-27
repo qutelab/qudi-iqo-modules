@@ -71,7 +71,7 @@ def _estimate_n_peaks(data, x, peak_count, minimum_distance=None):
         offsets = (np.arange(count) - (count - 1) / 2) * separation
         indices = np.clip(peak_index + offsets, 0, len(x) - 1)
         return (indices,
-                np.full(count, peak_height / count),
+                np.full(count, peak_height),
                 np.full(count, peak_width / count))
 
     if len(peak_indices) == 0:
@@ -254,9 +254,12 @@ class DoubleGaussian(FitModelBase):
             data_smoothed, filter_width = data,1
         leveled_data_smooth, offset = correct_offset_histogram(data_smoothed,
                                                                bin_width=max(2 * filter_width,len(data_smoothed)//50))
-        estimate, limits = estimate_quad_peaks(leveled_data_smooth, x, max(filter_width,4))
+        estimate, limits = estimate_double_peaks(leveled_data_smooth, x, max(filter_width,4))
 
         params = self.make_params()
+        params['offset'].set(value=offset,
+                                min=-np.inf,
+                                max=np.inf)
         params['amplitude_1'].set(value=estimate['height'][0],
                                   min=limits['height'][0][0],
                                   max=limits['height'][0][1])
@@ -325,9 +328,12 @@ class TripleGaussian(FitModelBase):
             data_smoothed, filter_width = data,1
         leveled_data_smooth, offset = correct_offset_histogram(data_smoothed,
                                                                bin_width=max(2 * filter_width,len(data_smoothed)//50))
-        estimate, limits = estimate_quad_peaks(leveled_data_smooth, x, max(filter_width,4))
+        estimate, limits = estimate_triple_peaks(leveled_data_smooth, x, max(filter_width,4))
 
         params = self.make_params()
+        params['offset'].set(value=offset,
+                                min=-np.inf,
+                                max=np.inf)
         params['amplitude_1'].set(value=estimate['height'][0],
                                   min=limits['height'][0][0],
                                   max=limits['height'][0][1])
