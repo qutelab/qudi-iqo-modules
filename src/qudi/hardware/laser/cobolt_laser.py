@@ -48,7 +48,7 @@ class CoboltLaser(SimpleLaserInterface):
     def on_activate(self):
         """ Activate Module.
         """
-        self.connect_laser(self.serial_interface)
+        self.connect_laser()
         self._scanning_mode=self._interpret_control_mode(self._scanning_mode)
 
     def on_deactivate(self):
