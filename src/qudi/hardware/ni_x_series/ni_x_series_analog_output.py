@@ -217,17 +217,19 @@ class NIXSeriesAnalogOutput(ProcessControlSwitchMixin, ProcessSetpointInterface)
 
     def _terminate_ao_task(self, channel: str) -> None:
         """ Reset analog output to 0 if keep_values flag is not set """
-        try:
-            if not self._keep_values[channel]:
-                self._write_ao_value(0)
-            task = self._ao_task_handles.pop(channel)
-        except KeyError:
+        task = self._ao_task_handles.get(channel)
+        if task is None:
             return
         try:
-            if not task.is_task_done():
-                task.stop()
+            if not self._keep_values[channel]:
+                self._write_ao_value(channel, 0)
         finally:
-            task.close()
+            self._ao_task_handles.pop(channel)
+            try:
+                if not task.is_task_done():
+                    task.stop()
+            finally:
+                task.close()
 
     def _create_ao_task(self, channel: str) -> None:
         if channel in self._ao_task_handles:
