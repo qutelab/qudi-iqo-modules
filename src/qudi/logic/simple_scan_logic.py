@@ -22,6 +22,7 @@ If not, see <https://www.gnu.org/licenses/>.
 
 import numpy as np
 import time
+from threading import Event
 from datetime import datetime
 import matplotlib.pyplot as plt
 from PySide6 import QtCore, QtWidgets
@@ -44,8 +45,6 @@ from qudi.interface.simple_laser_interface import SimpleLaserInterface
 
 from qudi.interface.microwave_interface import MicrowaveInterface
 
-from time import sleep
-
 
 class SimpleScanLogic(LogicBase):
     """
@@ -64,6 +63,7 @@ class SimpleScanLogic(LogicBase):
             microwave: microwave_dummy
             data_scanner: finite_sampling_input_dummy
             awg: simple_awg_logic
+            powermeter: powermeter  #If available, this can be used with analog_out_device and laser
         options: 
             analog_out_channels: #list of scannable analog output channel names. If not provided, uses all available.
                 - ao0
@@ -111,7 +111,7 @@ class SimpleScanLogic(LogicBase):
     sigLineReady = QtCore.Signal(bool) #True if successful, False if unsucessful
     sigDataPointReady = QtCore.Signal(bool)  #True if successful, False if unsucessful
     sigFitUpdated = QtCore.Signal(object, int, int)
-    _sigAcquire = QtCore.Signal(float)
+    _sigAcquire = QtCore.Signal(float, object)
 
     _fit_configs = (  #__default_fit_configs
         {'name'             : 'Lorentzian',
@@ -347,8 +347,7 @@ class SimpleScanLogic(LogicBase):
     dummyDevice = ScanDevice('Dummy', lambda x: None, lambda: None, len_y=1)
 
     class ScanWorker(QtCore.QObject):  # Connect scan device to this worker, and send it to a separate thread to allow contiuous data status polling without UI blocking.
-        from time import sleep  #This is a separate thread, so sleep is okay here.
-        sigWorkerFinished = QtCore.Signal(object)
+        sigWorkerFinished = QtCore.Signal(object, object)
 
         def __init__(self,scanner):
             super().__init__()
@@ -356,18 +355,23 @@ class SimpleScanLogic(LogicBase):
             self._running = False
             self.result = None
 
-        def acquire_frame(self,wait_time=0):
+        def acquire_frame(self, wait_time, stop_event):
             self._running = True
-            self.sleep(wait_time)
+            error = None
             try:
+                if stop_event.wait(wait_time):
+                    self.result = None
+                    return
+
                 #self.result = self.scanner().get_buffered_samples(self.scanner().frame_size)
                 self.result = self.scanner().acquire_frame(continue_acquiring=True)
-                self._running = False
-                self.sigWorkerFinished.emit(None)
             except Exception as e:
-                self.result=None
+                self.result = None
+                error = e
+            finally:
                 self._running = False
-                self.sigWorkerFinished.emit(e)
+
+            self.sigWorkerFinished.emit(stop_event, error)
 
             
             
@@ -376,6 +380,7 @@ class SimpleScanLogic(LogicBase):
         super().__init__(*args, **kwargs)
 
         self._threadlock = RecursiveMutex()
+        self._scan_stop_event = None
 
         self._raw_data = None
         self._x_data = None
@@ -433,6 +438,13 @@ class SimpleScanLogic(LogicBase):
             self._data_scanner().set_external_clock(False,False,False)
 
         if self._analog_out_device.is_connected:
+            def _analog_out_device_chan_state_set(enable=False):
+                self._analog_out_device_chan_state_current = self._analog_out_device().get_activity_state(self._analog_out_channel_select)
+                if enable and not self._analog_out_device_chan_state_current: #Set to True if not currently enabled for enable=True
+                    self._analog_out_device().set_activity_state(self._analog_out_channel_select,True)
+                elif not enable and not self._analog_out_device_chan_state_current: #Set to False if it was set to False before for enable=False
+                    self._analog_out_device().set_activity_state(self._analog_out_channel_select,False)
+                
             if len(self._analog_out_channels)==0:
                 self._analog_out_channels = list(self._analog_out_device()._setpoints.keys())
             if len(self._analog_out_channels)>0:
@@ -444,11 +456,14 @@ class SimpleScanLogic(LogicBase):
                         static_read_parameters={},
                         static_set_parameters={"Analog Output Channel": (
                             '_analog_out_channel_select',self._analog_out_channel_select,None,self._analog_out_channels)}, 
-                        start_function=lambda : (enable_daq_internal_clock(self), self._analog_out_device().set_activity_state(self._analog_out_channel_select,True)),
-                        end_function=lambda : self._analog_out_device().set_activity_state(self._analog_out_channel_select,False),
+                        start_function=lambda : (enable_daq_internal_clock(self), _analog_out_device_chan_state_set(True)),
+                        end_function=lambda : _analog_out_device_chan_state_set(False),
                         dependencies=['_analog_out_device'],
                         parent = self
                 )
+            if self._powermeter.is_connected:
+                if self._powermeter().connected:
+                    self.analogOutScanner.set_y_getter(self._powermeter().measure_power, data_labels=['Laser Power', 'Laser Power Unc.'], data_units=['W','W'])
 
         if self._laser.is_connected:
             self.laserScanner = self.ScanDevice('Laser',
@@ -462,8 +477,9 @@ class SimpleScanLogic(LogicBase):
                     dependencies=['_laser'],
                     parent = self
             )
-        if self._powermeter.is_connected and self._powermeter().connected:
-            self.laserScanner.set_y_getter(self._powermeter().measure_power, data_labels=['Laser Power', 'Laser Power Unc.'], data_units=['W','W'])
+            if self._powermeter.is_connected:
+                if self._powermeter().connected:
+                    self.laserScanner.set_y_getter(self._powermeter().measure_power, data_labels=['Laser Power', 'Laser Power Unc.'], data_units=['W','W'])
 
         if self._laser_piezo.is_connected:
             def laser_piezo_get_y():
@@ -803,7 +819,7 @@ class SimpleScanLogic(LogicBase):
         """ Starting a scan.        
         """
         
-        sleep(0.1)  #Brief pause to allow settings to set in case start clicked on immediately from other setting. Maybe better way of doing this?
+        time.sleep(0.1)  #Brief pause to allow settings to set in case start clicked on immediately from other setting. Maybe better way of doing this?
         QtWidgets.QApplication.processEvents()
         if self.x_range[2] == 0:
             self.log.error('X range not set for device, cannot start scan.')
@@ -814,6 +830,7 @@ class SimpleScanLogic(LogicBase):
                 return
 
             self.module_state.lock()
+            self._scan_stop_event = Event()
 
             try:
                 scanner = self._data_scanner()
@@ -861,6 +878,7 @@ class SimpleScanLogic(LogicBase):
                 return
     
             self.module_state.lock()
+            self._scan_stop_event = Event()
             if self._number_scans>len(self._raw_data):   #Extend scan raw_data
                 data = self._raw_data
                 self._raw_data = np.full((self._number_scans,len(self._x_data),len(self._data_header)),np.nan)
@@ -875,9 +893,10 @@ class SimpleScanLogic(LogicBase):
         """ Stop the scan.
         """
         with self._threadlock:
+            if self._scan_stop_event is not None:
+                self._scan_stop_event.set()
             if self.module_state() == 'locked':
                 self.module_state.unlock()  #Stop scanning before turning off device.
-                sleep(0.5)  #Let stop propogate
             self._data_scanner().stop_buffered_acquisition()
             try:
                 self.device_dict[self._device_select].end_scan()
@@ -910,9 +929,11 @@ class SimpleScanLogic(LogicBase):
             self.sigScanDataUpdated.emit()
 
     
-    @QtCore.Slot()
-    def _on_worker_finished(self, error=None):
+    @QtCore.Slot(object, object)
+    def _on_worker_finished(self, stop_event, error):
         """Handle worker completion in logic thread and continue scan loop."""
+        if stop_event is not self._scan_stop_event or stop_event.is_set():
+            return
         if error is None:
             self._scan(True)
         else:
@@ -956,9 +977,6 @@ class SimpleScanLogic(LogicBase):
             
             
             try:
-                if self._scan_worker._running:
-                    raise RuntimeError('_scan_worker already running, cannot get new data point.') #This is caught below to log.
-                    
                 if self._point_counter>=len(self._x_data):
                     self.sigLineReady.emit(True)
                     self._line_counter+=1
@@ -987,9 +1005,9 @@ class SimpleScanLogic(LogicBase):
         
                 device.set_x(self._x_data[self._point_order[self._point_counter]])
                 if startQ:
-                    self._sigAcquire.emit(self._time_wait_start+self._time_wait)
+                    self._sigAcquire.emit(self._time_wait_start+self._time_wait, self._scan_stop_event)
                 else:
-                    self._sigAcquire.emit(self._time_wait)
+                    self._sigAcquire.emit(self._time_wait, self._scan_stop_event)
 
                 
                 

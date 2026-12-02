@@ -485,9 +485,22 @@ class SimpleScanPlotWidget(QtWidgets.QWidget):
             else:
                 # After transpose: axis-0 = x (n_points), axis-1 = y (n_scans)
                 # extent (1, n_scans) places pixel centres at integers 1..n_scans
-                self._image_item.set_image_extent(
-                    ((x_min, x_max), (1, img.shape[1]))
-                )
+                if img.shape[1] == 1:
+                    x_low, x_high = sorted((x_min, x_max))
+                    if x_low == x_high:
+                        half_pixel = 0.5
+                    elif img.shape[0] > 1:
+                        half_pixel = (x_high - x_low) / (2 * (img.shape[0] - 1))
+                    else:
+                        half_pixel = 0
+                    self._image_item.set_image_extent(
+                        ((x_low - half_pixel, x_high + half_pixel), (0.5, 1.5)),
+                        adjust_for_px_size=False,
+                    )
+                else:
+                    self._image_item.set_image_extent(
+                        ((x_min, x_max), (1, img.shape[1]))
+                    )
             # Explicitly update the ViewBox x-range so both linked plots show
             # the correct span (setRect positions the image but does not move
             # the viewport automatically).
