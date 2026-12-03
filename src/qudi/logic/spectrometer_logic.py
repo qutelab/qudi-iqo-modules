@@ -60,8 +60,8 @@ class SpectrometerLogic(LogicBase):
     _axis_type_frequency = StatusVar(name='axis_type_frequency', default=False)
 
     # Internal signals
-    _sig_get_spectrum = QtCore.Signal(object, object, object, bool)  #Need object to pass None.
-    _sig_get_background = QtCore.Signal(object, bool)
+    _sig_acquire_spectrum = QtCore.Signal(object, object, object, bool)  #Need object to pass None.
+    _sig_acquire_background = QtCore.Signal(object, bool)
 
     # External signals eg for GUI module
     sig_data_updated = QtCore.Signal()
@@ -128,26 +128,26 @@ class SpectrometerLogic(LogicBase):
         self._fit_container = FitContainer(parent=self, config_model=self._fit_config_model)
         self.fit_region = self._fit_region
 
-        self._sig_get_spectrum.connect(self.get_spectrum, QtCore.Qt.ConnectionType.QueuedConnection)
-        self._sig_get_background.connect(self.get_background, QtCore.Qt.ConnectionType.QueuedConnection)
+        self._sig_acquire_spectrum.connect(self.acquire_spectrum, QtCore.Qt.ConnectionType.QueuedConnection)
+        self._sig_acquire_background.connect(self.acquire_background, QtCore.Qt.ConnectionType.QueuedConnection)
 
 
     def on_deactivate(self):
         """ Deinitialisation performed during deactivation of the module.
         """
-        self._sig_get_spectrum.disconnect()
-        self._sig_get_background.disconnect()
+        self._sig_acquire_spectrum.disconnect()
+        self._sig_acquire_background.disconnect()
         self._fit_config = self._fit_config_model.dump_configs()
 
     def stop(self):
         self._stop_acquisition = True
 
-    def run_get_spectrum(self, number_spectra=None, differential_spectrum=None, live=None, reset=True):  #Call this to queue the acquisition
+    def run_acquire_spectrum(self, number_spectra=None, differential_spectrum=None, live=None, reset=True):  #Call this to queue the acquisition
         if reset:
             self._stop_acquisition = False    
-        self._sig_get_spectrum.emit(number_spectra, differential_spectrum, live, reset)
+        self._sig_acquire_spectrum.emit(number_spectra, differential_spectrum, live, reset)
 
-    def get_spectrum(self, number_spectra=None, differential_spectrum=None, live=None, reset=True):  
+    def acquire_spectrum(self, number_spectra=None, differential_spectrum=None, live=None, reset=True):  
         '''
         Call this to directly acquire the spectrum
         number_spectra: number to record, if not provided, uses currently set value.
@@ -156,7 +156,7 @@ class SpectrometerLogic(LogicBase):
         live: continuously records, and saves only latest number_spectra values.
         '''
         if number_spectra is not None:
-            if number_spectra > 0:  #sig_get_background emits only ints, so 0 is passed instead of None.
+            if number_spectra > 0:  #sig_acquire_background emits only ints, so 0 is passed instead of None.
                 self.number_spectra = int(number_spectra)
         if differential_spectrum is not None:
             self.differential_spectrum = bool(differential_spectrum)
@@ -210,7 +210,7 @@ class SpectrometerLogic(LogicBase):
         self.sig_data_updated.emit()
         
         if ((self._repetitions_spectrum < self.number_spectra) or (self._live)) and not self._stop_acquisition:
-            self.run_get_spectrum(reset=False)
+            self.run_acquire_spectrum(reset=False)
         else:
             self._acquisition_running = False
             self._stop_acquisition = False
@@ -218,14 +218,14 @@ class SpectrometerLogic(LogicBase):
             self.sig_state_updated.emit()
             self.sig_acquisition_complete.emit('spectrum')
 
-    def run_get_background(self, number_background=None, reset=True):
+    def run_acquire_background(self, number_background=None, reset=True):
         if reset:
             self._stop_acquisition = False
-        self._sig_get_background.emit(number_background,reset)
+        self._sig_acquire_background.emit(number_background,reset)
 
-    def get_background(self, number_background=None, reset=True):
+    def acquire_background(self, number_background=None, reset=True):
         if number_background is not None:
-            if number_background > 0:  #sig_get_background emits only ints, so 0 is passed instead of None.
+            if number_background > 0:  #sig_acquire_background emits only ints, so 0 is passed instead of None.
                 self.number_background = int(number_background)
 
         if reset:
@@ -250,7 +250,7 @@ class SpectrometerLogic(LogicBase):
         self.sig_data_updated.emit()
         
         if ((self._repetitions_background < self.number_background) or (self.number_background == -1)) and not self._stop_acquisition:
-            self.run_get_background(reset=False)
+            self.run_acquire_background(reset=False)
         else:
             self._acquisition_running = False
             self._stop_acquisition = False
@@ -264,11 +264,23 @@ class SpectrometerLogic(LogicBase):
 
     @property
     def spectrum(self):
+        return self.get_spectrum()
+
+    def get_spectrum(self,background_correction=None, differential_spectrum=None):
+        if background_correction is None:
+            background_correction = self._background_correction
+        if differential_spectrum is None:
+            differential_spectrum = self._differential_spectrum
+
         if self._spectrum[0] is None:
             return None
         data = np.copy(self._spectrum[0])
-        if self._differential_spectrum and self._spectrum[1] is not None:
-            data = data - self._spectrum[1]
+        if differential_spectrum:
+            if self._spectrum[1] is not None:
+                data = data - self._spectrum[1]
+            else:
+                self.log.warning('Differential spectrum not available, disabling')
+                self._differential_spectrum = False
 
         mask_incomplete = np.all(np.isfinite(data), axis=1)
         data = data[mask_incomplete]
@@ -297,19 +309,17 @@ class SpectrometerLogic(LogicBase):
                 dataMean.append(np.mean(dI[cut]))
             data = np.array(dataMean)
 
-        if self._background_correction:
+        if background_correction:
             if not self.background_available:
-                self.log.warning('Background not updated at this wavelength, disabling background correction')
+                self.log.warning('Background not available or not updated at this wavelength, disabling background correction')
                 self._background_correction = False
             else:
                 background = self.background
-                if background is None:
-                    self.log.warning('Background not available, disabling background correction')
-                    self._background_correction = False
-                else:
-                    data = data - background
+                data = data - background
 
         return data
+
+        
 
     def get_spectrum_at_x(self, x):
         if self.x_data is None or self.spectrum is None:
@@ -447,10 +457,12 @@ class SpectrometerLogic(LogicBase):
         # write experimental parameters
         metadata = metadata if metadata else {}
         if background:
-            if self.background_available:
+            if self._background is not None:  #Background can be saved regardless of being up to date.
+                if not self.background_available:
+                    self.log.warning('Background will be saved, but does not match spectrum acquisition')
                 metadata.update(self._bkg_parameters_at_start)
             else:
-                self.log.warning('Background not up to date, cannot save.')
+                self.log.warning('Background not available, cannot save.')
                 return
         else:
             metadata.update(self._spec_parameters_at_start)
@@ -469,9 +481,6 @@ class SpectrometerLogic(LogicBase):
         # prepare the data
         #First save raw background/data
         if background:
-            if self._background is None:
-                self.log.error('No background to save.')
-                return
             timestamp = self._bkg_timestamp
             raw_data = self._background
             mask_incomplete = np.all(np.isfinite(raw_data), axis=1)
@@ -515,8 +524,8 @@ class SpectrometerLogic(LogicBase):
                         })
             if self.fit_method != 'No Fit' and self.fit_results is not None:
                 metadata['fit_method'] = self.fit_method
-                metadata['fit_results'] = self.fit_results.params
                 metadata['fit_region'] = self.fit_region
+                metadata['fit_results'] = self.fit_results.params
 
             if self._axis_type_frequency:
                 data = [x_data * 1e-12, ]
@@ -524,7 +533,11 @@ class SpectrometerLogic(LogicBase):
             else:
                 data = [x_data * 1e9, ]
                 header = ['Wavelength (nm)', ]
-            spectrum = self.spectrum
+            spectrum = self.get_spectrum(background_correction=False,differential_spectrum=False)
+            if self.background_available:
+                spectrum_BC = self.get_spectrum(background_correction=True, differential_spectrum=False)
+            else:
+                spectrum_BC = None
             if spectrum is None:
                 self.log.error('No spectrum to save.')
                 return
@@ -535,6 +548,9 @@ class SpectrometerLogic(LogicBase):
                 header.append('Background')
             data.append(spectrum)
             header.append('Signal')
+            if spectrum_BC is not None:
+                data.append(spectrum_BC)
+                header.append('Signal (Bkg. Cor.)')
             file_label = 'spectrum' + name_tag
 
             # save the procesesd data to file
@@ -546,12 +562,22 @@ class SpectrometerLogic(LogicBase):
                                        timestamp=timestamp,
                                        column_dtypes=[float] * len(header))
 
+        if include_processed or background:
+            if background:  #Background saving only populates raw data, need to get the average for plotting
+                if self._axis_type_frequency:
+                    data = [x_data * 1e-12, ]
+                    header = ['Frequency (THz)', ]
+                else:
+                    data = [x_data * 1e9, ]
+                    header = ['Wavelength (nm)', ]
+                data.append(self.background)
+
             # save the figure into a file
             figure, ax1 = plt.subplots()
-            rescale_factor, prefix = self._get_si_scaling(np.max(data[1]))
+            rescale_factor, prefix = self._get_si_scaling(np.max(data[-1]))  #Plot with BC if available
 
             ax1.plot(data[0],
-                    data[1] / rescale_factor,
+                    data[-1] / rescale_factor,
                     linestyle=':',
                     linewidth=0.5
                     )
@@ -572,7 +598,10 @@ class SpectrometerLogic(LogicBase):
             ax1.set_ylabel('Intensity ({} arb. u.)'.format(prefix))
             figure.tight_layout()
 
-            ds.save_thumbnail(figure, file_path=file_path.rsplit('.', 1)[0])
+            file_path_plot = file_path.rsplit('.', 1)[0]
+            if background:
+                file_path_plot = file_path_plot.split('_raw')[0]
+            ds.save_thumbnail(figure, file_path=file_path_plot)
 
         self.log.info(f'Spectrum saved to:{file_path}')
         return file_path

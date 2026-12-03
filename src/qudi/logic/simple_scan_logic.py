@@ -389,6 +389,7 @@ class SimpleScanLogic(LogicBase):
         
         self._line_counter = 0
         self._point_counter = 0        
+        self._scan_timestamp = None
 
         self._fit_container = None
         self._fit_config_model = None
@@ -396,7 +397,7 @@ class SimpleScanLogic(LogicBase):
 
         self.show_FB_separate = True
 
-
+        
 
     def on_activate(self):
         """
@@ -858,6 +859,7 @@ class SimpleScanLogic(LogicBase):
                 self.sigScanDataUpdated.emit()
                 self.sigScanStateUpdated.emit(True)
 
+                self._scan_timestamp = datetime.now()
                 self._scan(startQ=True)  # Start the scanner loop.
             except Exception as e:
                 self.stop_scan()  # Stop device, clear lock
@@ -1088,7 +1090,7 @@ class SimpleScanLogic(LogicBase):
         """ Saves the current data to a file."""
         with self._threadlock:
             # Create and configure storage helper instance
-            timestamp = datetime.now()
+            #timestamp = datetime.now()
             if root_dir is None:
                 root_dir = self.module_default_data_dir
             tag = tag + '_' if tag else ''
@@ -1117,7 +1119,7 @@ class SimpleScanLogic(LogicBase):
             file_path, _, _ = data_storage.save_data(data,
                                                 metadata=metadata,
                                                 nametag=nametag,
-                                                timestamp=timestamp,
+                                                timestamp=self._scan_timestamp,
                                                 column_headers=column_headers,
                                                 column_dtypes=float)
 
@@ -1136,7 +1138,7 @@ class SimpleScanLogic(LogicBase):
                 data_storage.save_data(signal_data,
                                    metadata=metadata,
                                    nametag=nametag,
-                                   timestamp=timestamp,
+                                   timestamp=self._scan_timestamp,
                                    column_headers=column_headers,
                                    column_dtypes=[float] * len(column_headers))
             

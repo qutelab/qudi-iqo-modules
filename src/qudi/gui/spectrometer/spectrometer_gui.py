@@ -329,7 +329,7 @@ class SpectrometerGui(GuiBase):
             self._mw.control_widget.acquire_button.setText('Stop Spectrum')
             self._mw.control_widget.background_button.setEnabled(False)
             self._mw.control_widget.spectrum_live_button.setEnabled(False)
-            self._spectrometer_logic().run_get_spectrum(live=False)
+            self._spectrometer_logic().run_acquire_spectrum(live=False)
         else:
             self._spectrometer_logic().stop()
             self._mw.control_widget.acquire_button.setText('Acquire Spectrum')
@@ -344,7 +344,7 @@ class SpectrometerGui(GuiBase):
             self._mw.control_widget.acquire_button.setText('Stop Spectrum')
             self._mw.control_widget.background_button.setEnabled(False)
             self._mw.control_widget.spectrum_live_button.setEnabled(False)
-            self._spectrometer_logic().run_get_spectrum(live=True)
+            self._spectrometer_logic().run_acquire_spectrum(live=True)
 
     def acquire_background(self):
         if not self._spectrometer_logic().acquisition_running:
@@ -356,7 +356,7 @@ class SpectrometerGui(GuiBase):
             self._mw.control_widget.progress_bar.setRange(0, self._spectrometer_logic().number_background)
             self._mw.control_widget.progress_bar.setFormat('%v/%m')
             self._mw.control_widget.progress_bar.setValue(0)
-            self._spectrometer_logic().run_get_background()
+            self._spectrometer_logic().run_acquire_background()
             self._mw.control_widget.background_button.setText('Stop Background')
             self._mw.control_widget.acquire_button.setEnabled(False)  #Re-enabling handled by update_state
         else:
