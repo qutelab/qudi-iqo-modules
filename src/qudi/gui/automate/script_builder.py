@@ -38,6 +38,7 @@ from time import sleep
 # 			module.Class: automate.script_builder.ScriptBuilderGUI
 # 		options:
 #           has_picoharp : True  #If picoharp with snapi is installed and available
+#           picoharp_deviceini : "C:\Users\bng\qudi-beta\qudi-iqo-modules\src\qudi\gui\automate\custom\PH330_Edge.ini"
 
 ## To add new functions: Populate the entry in FunctionCatalog, including the register decorator and finish functions
 ##  then ensure that the required logic is loaded in the ScriptBuilderGUI _logic_dict
@@ -392,7 +393,7 @@ class FunctionCatalog(QtCore.QObject):
         self.picoharp.max_time = max_time
 
         self.picoharp.sigWorkerFinished.connect(self.finish_measure_lifetime, Qt.QueuedConnection)
-        self.sigInterrupt.connect(lambda : self.picoharp._thread.requestInterrupt())
+        self.sigInterrupt.connect(lambda : self.picoharp._thread.requestInterruption())
         self.picoharp.sigAcquireData.emit()
         #self.sigInterrupt.connect(self.spectrometer_logic().stop)  # Tell interrupt signal how to stop function
 
@@ -409,6 +410,39 @@ class FunctionCatalog(QtCore.QObject):
 
         filepath = self.picoharp.save_data(root_dir=self.folder_path)
         self.sigFuncComplete.emit(f"Recorded lifetime. Data saved to {filepath}")
+        
+    @register(dep='picoharp', params={
+        "windowsize_ps": {"type": int, "default": lambda ctx: 100000},
+        "binsize_ps": {"type": int, "default": lambda ctx: 256},
+        "acquisition_time_ms": {"type": int, "default": lambda ctx: 10000},
+        "save_ptu": {"type": bool, "default": lambda ctx: False}
+    })
+    def measure_G2(self, windowsize_ps, binsize_ps, acquisition_time_ms, save_ptu):
+        # Implementation for recording spectrum
+
+        self.picoharp.sigWorkerFinished.connect(self.finish_measure_G2, Qt.QueuedConnection)
+        self.sigInterrupt.connect(lambda : self.picoharp._thread.requestInterruption())
+        if save_ptu:
+            root_dir = self.folder_path
+        else:
+            root_dir = None
+
+        self.picoharp.sigAcquireG2.emit(windowsize_ps, binsize_ps, acquisition_time_ms, root_dir)
+        #self.sigInterrupt.connect(self.spectrometer_logic().stop)  # Tell interrupt signal how to stop function
+
+    def finish_measure_G2(self,error):
+        if not self._func_running:
+            return  # State update signals will be emitted before finished.
+        self._func_running = False
+        # print('Finish spectrum')
+        self.sigInterrupt.disconnect()
+        self.picoharp.sigWorkerFinished.disconnect()
+        if error is not None:
+            self.log.error(f'Error during lifetime measurement: {error}')
+            return
+
+        filepath = self.picoharp.save_g2_data(root_dir=self.folder_path)
+        self.sigFuncComplete.emit(f"Recorded G2. Data saved to {filepath}")
 
     @register(dep='picoharp', )
     def pico_count_rate(self):
@@ -544,6 +578,7 @@ from time import sleep
 # ---------------------- MAIN GUI ----------------------
 class ScriptBuilderGUI(GuiBase):
     _has_picoharp = ConfigOption(name='has_picoharp', default=False)
+    _picoharp_deviceini : ConfigOption(name='picoharp_deviceini', default='')
     #optimize_logic = Connector(interface=ScanningOptimizeLogic)
     #scanning_logic = Connector(interface=ScanningProbeLogic)
     #scanning_data_logic = Connector(interface=ScanningDataLogic)
@@ -598,7 +633,11 @@ class ScriptBuilderGUI(GuiBase):
         if self._has_picoharp:
             try:
                 from qudi.gui.automate.custom import pico_snapi
-                self._custom['picoharp'] = pico_snapi.PicoWorker()
+                import importlib
+                importlib.reload(pico_snapi)
+                self._custom['picoharp'] = pico_snapi.PicoWorker(deviceini=self._picoharp_deviceini)
+                if not self._custom['picoharp']._running:
+                    self._custom['picoharp'].startup()
             except Exception as e:
                 self.log.warning(f'Error loading picoharp: {e}')
                 self._custom['picoharp'] = None
