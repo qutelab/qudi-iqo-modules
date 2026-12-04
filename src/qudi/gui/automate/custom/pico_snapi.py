@@ -14,11 +14,12 @@ class PicoWorker(QtCore.QObject):
 
     sigWorkerFinished = QtCore.Signal(object)
     sigAcquireData = QtCore.Signal()
-    sigAcquireG2 = QtCore.Signal(int,int,int)
+    sigAcquireG2 = QtCore.Signal(int,int,int,str)
     dummyMode = False  # For testing offline.
 
     def __init__(self, deviceini=None):
         super().__init__()
+        self._deviceini = deviceini
         self.startup()
         
     def startup(self):
@@ -40,7 +41,7 @@ class PicoWorker(QtCore.QObject):
             self.sn.getDevice()
             self.sn.setLogLevel(logLevel=LogLevel.DataFile, onOff=True)
             self.sn.initDevice(MeasMode.T2)
-            self.sn.loadIniConfig(deviceini)
+            self.sn.loadIniConfig(self._deviceini)
             #self.sn.device.setSyncChannelOffset(-65000)
             self.sigAcquireData.connect(self.acquire_data, QtCore.Qt.ConnectionType.QueuedConnection)
             self.sigAcquireG2.connect(self.acquire_g2, QtCore.Qt.ConnectionType.QueuedConnection)
@@ -86,6 +87,11 @@ class PicoWorker(QtCore.QObject):
     def acquire_g2(self, windowsize_ps, binsize_ps, acquisition_time_ms, root_dir=None):
         try:
             self.g2_timestamp = datetime.now()
+            self.g2_metadata = {
+                'windowsize_ps' : windowsize_ps, 
+                'binsize_ps' : binsize_ps,
+                'acquisition_time_ms' : acquisition_time_ms
+            }
             self.sn.correlation.setG2Parameters(0, 1, windowsize_ps, binsize_ps, False)
             if root_dir is not None:
                 filename = f'{self.g2_timestamp.strftime('%f')[:-3]}_PicoT2_raw.ptu'
@@ -119,7 +125,7 @@ class PicoWorker(QtCore.QObject):
         self.g2_timestamp = datetime.now()
         self.sigWorkerFinished.emit(None)
     
-    def save_count_rate(self,root_dir):
+    def save_count_rate(self,root_dir,metadata={}):
         sleep(0.11)
         count_rates = self.sn.filter.getMainRates()
         data_storage = TextDataStorage(root_dir=root_dir,
@@ -135,10 +141,11 @@ class PicoWorker(QtCore.QObject):
                                                  # metadata=metadata,
                                                  nametag=nametag,
                                                  timestamp=timestamp,
+                                                 metadata=metadata,
                                                  column_headers=column_headers,
                                                  column_dtypes=float)
 
-    def save_data(self,root_dir):
+    def save_data(self,root_dir, metadata={}):
         data_storage = TextDataStorage(root_dir=root_dir,
                                        column_formats='.15e')
 
@@ -167,7 +174,7 @@ class PicoWorker(QtCore.QObject):
         return file_path
         
 
-    def save_g2_data(self,root_dir):
+    def save_g2_data(self,root_dir, metadata={}):
         data_storage = TextDataStorage(root_dir=root_dir,
                                        column_formats='.15e')
 
@@ -175,12 +182,14 @@ class PicoWorker(QtCore.QObject):
         timestamp = self.g2_timestamp
         mstag = timestamp.strftime('%f')[:-3]
         nametag = f'{mstag}_PicoG2'
-        
+
+        metadata.update(self.g2_metadata)
 
         file_path, _, _ = data_storage.save_data(self.g2_data,
                                                  # metadata=metadata,
                                                  nametag=nametag,
                                                  timestamp=timestamp,
+                                                 metadata=metadata,
                                                  column_headers=column_headers,
                                                  column_dtypes=float)
 

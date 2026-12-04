@@ -105,8 +105,8 @@ class FunctionCatalog(QtCore.QObject):
         meta = func._meta
         
         start_position = [self.scanning_logic().scanner_position[coord] for coord in ['x','y','z']]
-        self._metadata = {"start_position": start_position}  #Reset each call, will be passed to save functions
-        if coord_label is not None: self._metadata["coord_label"] = coord_label  #For logging grid coordinate, can be used in functions by accessing self._metadata
+        self._metadata = {"SB_start_position": start_position}  #Reset each call, will be passed to save functions
+        if coord_label is not None: self._metadata["SB_coord_label"] = coord_label  #For logging grid coordinate, can be used in functions by accessing self._metadata
 
         if "params" in func_entry:
             kwargs = func_entry["params"]
@@ -120,6 +120,7 @@ class FunctionCatalog(QtCore.QObject):
                     typed_kwargs[k] = spec["type"][0](val)
                 else:
                     typed_kwargs[k] = spec["type"](val)  #Cast to correct type
+            self._metadata.update({f'SB_{key}':value for key,value in typed_kwargs.items()})
             res = func(**typed_kwargs)
         else:
             res = func()
@@ -137,8 +138,13 @@ class FunctionCatalog(QtCore.QObject):
             }
             return func
         return decorator
-    
 
+    @property
+    def metadata(self):
+        if hasattr(self,'_metadata'):
+            return self._metadata
+        else:
+            return {}
     
     ##############################################################################################################
     ### Function definitions below. Use @register({param dict} , dep=name of Required Module(s), returns=Optional)  
@@ -194,10 +200,10 @@ class FunctionCatalog(QtCore.QObject):
         self.spectrometer_logic().background_correction = False #For consistency
         if data_type=='spectrum':
             self.spectrometer_logic().number_spectra = number_spectra
-            self.spectrometer_logic().run_get_spectrum()
+            self.spectrometer_logic().run_acquire_spectrum()
         elif data_type=='background':
             self.spectrometer_logic().number_background = number_spectra
-            self.spectrometer_logic().run_get_background()
+            self.spectrometer_logic().run_acquire_background()
         self.spectrometer_logic().sig_acquisition_complete.connect(self.finish_record_spectrum, Qt.QueuedConnection)
         self.sigInterrupt.connect(lambda : self.finish_record_spectrum(interrupted=True), Qt.QueuedConnection)
     
@@ -214,9 +220,9 @@ class FunctionCatalog(QtCore.QObject):
                 self.spectrometer_logic().stop()
                 return
             if data_type=='spectrum':
-                filepath = self.spectrometer_logic().save_spectrum_data(root_dir=self.folder_path,metadata=self._metadata)
+                filepath = self.spectrometer_logic().save_spectrum_data(root_dir=self.folder_path,metadata=self.metadata)
             elif data_type=='background':
-                filepath = self.spectrometer_logic().save_spectrum_data(background=True,root_dir=self.folder_path,metadata=self._metadata)
+                filepath = self.spectrometer_logic().save_spectrum_data(background=True,root_dir=self.folder_path,metadata=self.metadata)
             self.sigFuncComplete.emit(f"Recorded {self.spectrometer_logic().number_spectra} {data_type} "
                                     f"at {self.spectrometer_logic().wavelength} nm "
                                     f"with {self.spectrometer_logic().exposure_time} s exposure time. Data saved to {filepath}")
@@ -342,7 +348,7 @@ class FunctionCatalog(QtCore.QObject):
                 self.simple_scan_logic().stop_scan()
                 return
             if scan_success:
-                filepath = self.simple_scan_logic().save_data(root_dir=self.folder_path, metadata=self._metadata)
+                filepath = self.simple_scan_logic().save_data(root_dir=self.folder_path, metadata=self.metadata)
                 self.sigFuncComplete.emit(f"Done scan: {self.simple_scan_logic().x_range}. Data saved to {filepath}")
             else:
                 self.sigFuncComplete.emit(f"Scan failed")
@@ -408,7 +414,7 @@ class FunctionCatalog(QtCore.QObject):
             self.log.error(f'Error during lifetime measurement: {error}')
             return
 
-        filepath = self.picoharp.save_data(root_dir=self.folder_path)
+        filepath = self.picoharp.save_data(root_dir=self.folder_path, metadata=self.metadata)
         self.sigFuncComplete.emit(f"Recorded lifetime. Data saved to {filepath}")
         
     @register(dep='picoharp', params={
@@ -441,12 +447,12 @@ class FunctionCatalog(QtCore.QObject):
             self.log.error(f'Error during lifetime measurement: {error}')
             return
 
-        filepath = self.picoharp.save_g2_data(root_dir=self.folder_path)
+        filepath = self.picoharp.save_g2_data(root_dir=self.folder_path, metadata=self.metadata)
         self.sigFuncComplete.emit(f"Recorded G2. Data saved to {filepath}")
 
     @register(dep='picoharp', )
     def pico_count_rate(self):
-        self.picoharp.save_count_rate(root_dir=self.folder_path)
+        self.picoharp.save_count_rate(root_dir=self.folder_path, metadata=self.metadata)
         self.sigFuncComplete.emit(f"Recorded pico count rate")
 
 
@@ -578,7 +584,7 @@ from time import sleep
 # ---------------------- MAIN GUI ----------------------
 class ScriptBuilderGUI(GuiBase):
     _has_picoharp = ConfigOption(name='has_picoharp', default=False)
-    _picoharp_deviceini : ConfigOption(name='picoharp_deviceini', default='')
+    _picoharp_deviceini = ConfigOption(name='picoharp_deviceini', default='')
     #optimize_logic = Connector(interface=ScanningOptimizeLogic)
     #scanning_logic = Connector(interface=ScanningProbeLogic)
     #scanning_data_logic = Connector(interface=ScanningDataLogic)

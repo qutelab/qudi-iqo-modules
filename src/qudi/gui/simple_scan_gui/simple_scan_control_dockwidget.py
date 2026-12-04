@@ -248,8 +248,8 @@ class SimpleScanControlDockWidget(AdvancedDockWidget):
                 widget = QtWidgets.QComboBox()
                 widget.addItems(constraint)
                 widget.setCurrentText(value)
-                widget.currentTextChanged.connect(
-                    lambda text, lbl= label: self.sigStaticSetParamChanged.emit(lbl,text)
+                widget.activated.connect(
+                    lambda idx: self.sigStaticSetParamChanged.emit(label,widget.currentText())
                 )
 
             else:

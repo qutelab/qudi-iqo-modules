@@ -307,7 +307,7 @@ class SimpleScanLogic(LogicBase):
                         set_func, value, unit = val
                         constraint=None
                     elif len(val)==4:
-                        set_func, value, constraint, unit = val
+                        set_func, value, unit, constraint = val
                     else:
                         raise RuntimeError(f'Unexpected length of values for static_set_paramters, must be 3 or 4')
                     
@@ -326,7 +326,7 @@ class SimpleScanLogic(LogicBase):
                     else:
                         set_func(value)
                     self._parent._device_settings_store[self.name][label] = value
-                    self._metadata[f'{label} ({unit})'] = value
+                    self._metadata[f'{label}'+ (f' ({unit})' if unit else '')] = value
 
             if self._start_function is not None:
                 self._start_function()
