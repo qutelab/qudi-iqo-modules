@@ -24,6 +24,7 @@ __all__ = ('TimeHistogramMainWindow', 'TimeHistogramControlDockWidget')
 import os
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets, QtGui
+from qudi.gui import gui_classes as gc
 
 from qudi.util.paths import get_artwork_dir
 from qudi.util.widgets.advanced_dockwidget import AdvancedDockWidget
@@ -84,9 +85,9 @@ class TimeHistogramControlDockWidget(AdvancedDockWidget):
         ratio_layout.addWidget(self.ratio_numer_combo)
         self.ratio_denom_combo = QtWidgets.QComboBox()
         ratio_layout.addWidget(self.ratio_denom_combo)
-        self.ratio_add_button = QtWidgets.QPushButton('+')
+        self.ratio_add_button = gc.QPushButton('+')
         ratio_layout.addWidget(self.ratio_add_button)
-        self.ratio_clear_button = QtWidgets.QPushButton('x')
+        self.ratio_clear_button = gc.QPushButton('x')
         ratio_layout.addWidget(self.ratio_clear_button)
         layout.addLayout(ratio_layout)
 
@@ -127,7 +128,7 @@ class TimeHistogramControlDockWidget(AdvancedDockWidget):
         )
         form.addRow('Buffer Size:', self.buffer_size_spinbox)
 
-        self.clear_data_button = QtWidgets.QPushButton('Clear Data')
+        self.clear_data_button = gc.QPushButton('Clear Data')
         self.clear_data_button.setToolTip('Zero the accumulated histogram counts')
         layout.addWidget(self.clear_data_button)
 

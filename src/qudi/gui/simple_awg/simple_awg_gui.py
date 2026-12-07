@@ -2,6 +2,7 @@ import pyqtgraph as pg
 
 from qtpy import QtWidgets
 from qtpy import QtCore
+from qudi.gui import gui_classes as gc
 
 from qudi.core.module import GuiBase
 from qudi.core.connector import Connector
@@ -146,11 +147,11 @@ class SimpleAWGGui(GuiBase):
 
         button_layout = QtWidgets.QHBoxLayout()
 
-        self.load_button = QtWidgets.QPushButton('Load CSV')
-        self.save_button = QtWidgets.QPushButton('Save CSV')
-        self.upload_button = QtWidgets.QPushButton('Upload')
-        self.start_button = QtWidgets.QPushButton('Start')
-        self.stop_button = QtWidgets.QPushButton('Stop')
+        self.load_button = gc.QPushButton('Load CSV')
+        self.save_button = gc.QPushButton('Save CSV')
+        self.upload_button = gc.QPushButton('Upload')
+        self.start_button = gc.QPushButton('Start')
+        self.stop_button = gc.QPushButton('Stop')
         self.clear_button = QPushButton('Clear')
 
         button_layout.addWidget(self.load_button)
@@ -166,14 +167,14 @@ class SimpleAWGGui(GuiBase):
         self.waveform_layout.addLayout(hw_button_layout)
 
 
-        self.awg_toggle_button = QtWidgets.QPushButton("Connect to AWG")
+        self.awg_toggle_button = gc.QPushButton("Connect to AWG")
         self.awg_toggle_button.setCheckable(True)
         hw_button_layout.addWidget(self.awg_toggle_button)
         self.awg_toggle_button.toggled.connect(self.toggle_awg)
 
         ### RF Control Window for manual control ###
 
-        self.rfgen_button = QtWidgets.QPushButton('RF Generator Control')
+        self.rfgen_button = gc.QPushButton('RF Generator Control')
         if self._microwave().connected:
             self.rfgen_button.clicked.connect(self._load_rfcontrol)
         else:
@@ -205,7 +206,7 @@ class SimpleAWGGui(GuiBase):
         self._rf_control_modEnable = QtWidgets.QCheckBox()
         _rf_control_layout.addWidget(self._rf_control_modEnable, 2, 1)
 
-        self._rf_control_rfEnable = QtWidgets.QPushButton('Enable Output')
+        self._rf_control_rfEnable = gc.QPushButton('Enable Output')
         self._rf_control_rfEnable.setCheckable(True)
         self._rf_control_rfEnable.setAutoDefault(False)
         self._rf_control_rfEnable.setDefault(False)
@@ -215,7 +216,7 @@ class SimpleAWGGui(GuiBase):
             """)
         _rf_control_layout.addWidget(self._rf_control_rfEnable, 3, 0, 1, 2)
 
-        self._rf_control_update_btn = QtWidgets.QPushButton('Update values')
+        self._rf_control_update_btn = gc.QPushButton('Update values')
         _rf_control_layout.addWidget(self._rf_control_update_btn, 4, 0, 1, 2)
 
         self._rf_control_frequency.valueChanged.connect(lambda x: self._rf_control_send(frequency=x))
@@ -404,7 +405,7 @@ class SimpleAWGGui(GuiBase):
         iq_group = QtWidgets.QGroupBox("I/Q Signals")
         iq_layout = QtWidgets.QVBoxLayout()
 
-        self.iq_add_button = QtWidgets.QPushButton("Add I/Q Signal")
+        self.iq_add_button = gc.QPushButton("Add I/Q Signal")
         self.iq_add_button.setCheckable(True)
         
         self.iq_add_button.clicked.connect(
@@ -563,7 +564,7 @@ class SimpleAWGGui(GuiBase):
         pulse_button_layout.addWidget(channel_label)
         pulse_button_layout.addWidget(self.pulse_channel_combo)
 
-        self.pulse_button = QtWidgets.QPushButton('Send Pulse Block')
+        self.pulse_button = gc.QPushButton('Send Pulse Block')
 
         pulse_button_layout.addWidget(self.pulse_button)
 

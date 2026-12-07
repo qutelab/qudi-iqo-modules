@@ -26,6 +26,7 @@ __all__ = ('SimpleScanPlotWidget',)
 import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
+from qudi.gui import gui_classes as gc
 
 from qudi.util.widgets.plotting.plot_item import DataImageItem
 from qudi.util.widgets.plotting.colorbar import ColorBarWidget
@@ -93,11 +94,11 @@ class SimpleScanPlotWidget(QtWidgets.QWidget):
 
         fit_layout = QtWidgets.QVBoxLayout()
         main_layout.addLayout(fit_layout, 1,1)
-        self.fit_button = QtWidgets.QPushButton('Fit signal')
+        self.fit_button = gc.QPushButton('Fit signal')
         fit_layout.addWidget(self.fit_button)
         self.fit_model_select = QtWidgets.QComboBox()
         fit_layout.addWidget(self.fit_model_select)
-        self.fit_clear_button = QtWidgets.QPushButton('Clear fit')
+        self.fit_clear_button = gc.QPushButton('Clear fit')
         fit_layout.addWidget(self.fit_clear_button)
         fit_layout.addStretch()
 

@@ -7,13 +7,14 @@ from turtle import position
 from qudi.core.module import GuiBase
 from qudi.core.connector import Connector
 from PySide6.QtWidgets import (
-    QApplication, QWidget, QVBoxLayout, QPushButton, QListWidget,
+    QApplication, QWidget, QVBoxLayout, QListWidget,
     QHBoxLayout, QDialog, QLabel, QFileDialog, QMessageBox,
     QCheckBox, QFormLayout, QSpinBox, QDoubleSpinBox, QProgressBar, QMainWindow
 )
 from PySide6 import QtWidgets as qw
 from PySide6 import QtCore
 from PySide6.QtCore import Qt
+from qudi.gui import gui_classes as gc
 
 from qudi.util.mutex import RecursiveMutex, Mutex
 from qudi.core.configoption import ConfigOption
@@ -185,7 +186,23 @@ class FunctionCatalog(QtCore.QObject):
                 return
             final_position = [self.scanning_logic().scanner_position[coord] for coord in ['x','y','z']]
             self.sigFuncComplete.emit(f"Optimized from {self._start_position} to {final_position}")
-        
+
+    @register(dep='simple_scan_logic', params={'duration_s': {"type": float, "default": lambda ctx: 1}})  #Borrow simple_scan_logic data_scanner to get a single value from all configured inputs
+    def get_inputs_value(self, duration_s):
+        scanner = self.simple_scan_logic()._data_scanner()
+        if duration_s >0.01:  #DAQ has min rate of 1 Hz, so collect multiple and average.
+            scanner.set_sample_rate(100/duration_s)
+            scanner.set_frame_size(100)
+        else:
+            scanner.set_sample_rate(1/duration_s)
+            scanner.set_frame_size(1)
+
+        scanner.set_frame_size(1)
+        result = scanner.acquire_frame(continue_acquiring=True)
+        resultStr = 'Scanner values:\n' + '\n'.join([f'   {channel} : {values[0]}' for channel,values in result.items()])
+
+        self.sigFuncComplete.emit(resultStr)
+
 
     @register(dep='spectrometer_logic', params={
         "center_wavelength": {"type": float, "default": lambda ctx: ctx.spectrometer_logic().wavelength},
@@ -394,7 +411,7 @@ class FunctionCatalog(QtCore.QObject):
     @register(dep='picoharp', params={
         "max_time": {"type": int, "default": lambda ctx: 30000},
     })
-    def measure_lifetime(self, max_time):
+    def pico_measure_lifetime(self, max_time):
         # Implementation for recording spectrum
         self.picoharp.max_time = max_time
 
@@ -423,7 +440,7 @@ class FunctionCatalog(QtCore.QObject):
         "acquisition_time_ms": {"type": int, "default": lambda ctx: 10000},
         "save_ptu": {"type": bool, "default": lambda ctx: False}
     })
-    def measure_G2(self, windowsize_ps, binsize_ps, acquisition_time_ms, save_ptu):
+    def pico_measure_G2(self, windowsize_ps, binsize_ps, acquisition_time_ms, save_ptu):
         # Implementation for recording spectrum
 
         self.picoharp.sigWorkerFinished.connect(self.finish_measure_G2, Qt.QueuedConnection)
@@ -454,6 +471,16 @@ class FunctionCatalog(QtCore.QObject):
     def pico_count_rate(self):
         self.picoharp.save_count_rate(root_dir=self.folder_path, metadata=self.metadata)
         self.sigFuncComplete.emit(f"Recorded pico count rate")
+
+
+    @register(dep='analog_out_logic',params={
+        "channel": {"type": [str], "entries": lambda ctx: ctx.analog_out_logic()._control_channels},
+        "setpoint": {"type": float, "default": lambda ctx: 0}
+        })
+    def set_analog_out(self,channel, setpoint):
+        self.analog_out_logic().set_value(channel, setpoint)
+        self.sigFuncComplete.emit(f'Analog output channel {channel} set to {setpoint}')
+
 
 
     _loop_list = []  #Allow for nested loops
@@ -565,7 +592,7 @@ class ParamDialog(QDialog):
             layout.addRow(QLabel(name), widget)
             self.inputs[name] = widget
 
-        ok_btn = QPushButton("OK")
+        ok_btn = gc.QPushButton("OK")
         ok_btn.clicked.connect(self.accept)
         layout.addRow(ok_btn)
         self.setLayout(layout)
@@ -585,18 +612,16 @@ from time import sleep
 class ScriptBuilderGUI(GuiBase):
     _has_picoharp = ConfigOption(name='has_picoharp', default=False)
     _picoharp_deviceini = ConfigOption(name='picoharp_deviceini', default='')
-    #optimize_logic = Connector(interface=ScanningOptimizeLogic)
-    #scanning_logic = Connector(interface=ScanningProbeLogic)
-    #scanning_data_logic = Connector(interface=ScanningDataLogic)
 
     # These will be handled manually, not in config.
     _logic_dict = {  # var_name: (logic_module, interface)
-        'optimize_logic': ('scanning_optimize_logic', ScanningOptimizeLogic),
-        'scanning_logic': ('scanning_probe_logic', ScanningProbeLogic),
-        'scanning_data_logic': ('scanning_data_logic', ScanningDataLogic),
-        'spectrometer_logic': ('spectrometer_logic', SpectrometerLogic),
-        'simple_scan_logic': ('simple_scan_logic', SimpleScanLogic),
-        'positioner_logic': ('positioner_logic', PositionerLogic),
+        'optimize_logic': ('scanning_optimize_logic', 'ScanningOptimizeLogic'),
+        'scanning_logic': ('scanning_probe_logic', 'ScanningProbeLogic'),
+        'scanning_data_logic': ('scanning_data_logic', 'ScanningDataLogic'),
+        'spectrometer_logic': ('spectrometer_logic', 'SpectrometerLogic'),
+        'simple_scan_logic': ('simple_scan_logic', 'SimpleScanLogic'),
+        'positioner_logic': ('positioner_logic', 'PositionerLogic'),
+        'analog_out_logic': ('analog_out_logic', 'AnalogOutLogic'),
     }
     for var_name, (logic_module,interface) in _logic_dict.items():
         locals()[var_name] = Connector(interface=interface,optional=True)
@@ -706,7 +731,7 @@ class ScriptBuilder(QMainWindow):
         self.func_list = QListWidget()
         
 
-        self.add_btn = QPushButton("Add Function")
+        self.add_btn = gc.QPushButton("Add Function")
         self.add_btn.clicked.connect(self.add_function)
 
         left_layout = QVBoxLayout()
@@ -716,17 +741,17 @@ class ScriptBuilder(QMainWindow):
         self.script_list = QListWidget()
         self.script_list.setDragDropMode(QListWidget.InternalMove)
 
-        self.edit_btn = QPushButton("Edit")
-        self.delete_btn = QPushButton("Delete")
-        self.grid_btn = QPushButton("Create Grid")
+        self.edit_btn = gc.QPushButton("Edit")
+        self.delete_btn = gc.QPushButton("Delete")
+        self.grid_btn = gc.QPushButton("Create Grid")
         self.grid_checkbox = QCheckBox('Enable')
         self.grid_checkbox.setCheckable(False)  #Disabled until grid is populated
-        self.folder_btn = QPushButton("Select Folder")
-        self.run_btn = QPushButton("Run Script")
-        self.stop_btn = QPushButton("Stop Script")
-        self.continue_btn = QPushButton("Continue Script")
-        self.save_btn = QPushButton("Save Script")
-        self.load_btn = QPushButton("Load Script")
+        self.folder_btn = gc.QPushButton("Select Folder")
+        self.run_btn = gc.QPushButton("Run Script")
+        self.stop_btn = gc.QPushButton("Stop Script")
+        self.continue_btn = gc.QPushButton("Continue Script")
+        self.save_btn = gc.QPushButton("Save Script")
+        self.load_btn = gc.QPushButton("Load Script")
 
         self.edit_btn.clicked.connect(self.edit_function)
         self.delete_btn.clicked.connect(self.delete_function)

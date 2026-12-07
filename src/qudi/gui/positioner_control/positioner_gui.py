@@ -21,6 +21,7 @@ If not, see <https://www.gnu.org/licenses/>.
 """
 
 from PySide6 import QtCore, QtWidgets
+from qudi.gui import gui_classes as gc
 
 from qudi.core.connector import Connector
 from qudi.core.module import GuiBase
@@ -189,7 +190,7 @@ class PositionerLimitsDialog(QtWidgets.QDialog):
         layout.addRow('Step Voltage Limit:', self.step_voltage_limit_label)
         layout.addRow('Output Voltage Limit:', self.output_voltage_limit_label)
 
-        self.close_button = QtWidgets.QPushButton('Close')
+        self.close_button = gc.QPushButton('Close')
         self.close_button.clicked.connect(self.accept)
         layout.addRow(self.close_button)
 
@@ -307,21 +308,21 @@ class PositionerAxisWidget(QtWidgets.QWidget):
             self.n_steps_spinbox.setValue(1)
             self.n_steps_spinbox.setEnabled(False)
 
-        self.step_up_button = QtWidgets.QPushButton('Step Up')
+        self.step_up_button = gc.QPushButton('Step Up')
         self.step_up_button.setCheckable(True)
         self.step_up_button.toggled.connect(self._step_up_toggled)
         step_layout.addRow(self.step_up_button)
 
-        self.step_down_button = QtWidgets.QPushButton('Step Down')
+        self.step_down_button = gc.QPushButton('Step Down')
         self.step_down_button.setCheckable(True)
         self.step_down_button.toggled.connect(self._step_down_toggled)
         step_layout.addRow(self.step_down_button)
 
-        self.stop_button = QtWidgets.QPushButton('Stop')
+        self.stop_button = gc.QPushButton('Stop')
         layout.addWidget(self.stop_button)
         self.stop_button.clicked.connect(lambda: self.sigStop.emit(self.axis))
 
-        self.limits_button = QtWidgets.QPushButton('Safety Limits...')
+        self.limits_button = gc.QPushButton('Safety Limits...')
         self.limits_button.clicked.connect(lambda: self.sigLimitsRequested.emit(self.axis))
         layout.addWidget(self.limits_button)
 
@@ -397,5 +398,5 @@ class PositionerMainWindow(QtWidgets.QMainWindow):
         self.axes_layout = QtWidgets.QHBoxLayout()
         main_layout.addLayout(self.axes_layout)
 
-        self.update_button = QtWidgets.QPushButton('Update All')
+        self.update_button = gc.QPushButton('Update All')
         main_layout.addWidget(self.update_button)

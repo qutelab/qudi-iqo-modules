@@ -5,6 +5,7 @@ from PySide6 import QtWidgets as qw
 from PySide6 import QtCore
 import pyqtgraph as pg
 from qudi.util.widgets.scientific_spinbox import ScienDSpinBox
+from qudi.gui import gui_classes as gc
 
 import os
 from pyqtgraph.exporters import ImageExporter, SVGExporter
@@ -124,45 +125,86 @@ class GridApp(qw.QWidget):
 
         # Buttons
         
-        self.btn_c1 = qw.QPushButton("Pick Corner 1")
-        self.btn_c2 = qw.QPushButton("Pick Corner 2")
-        self.btn_c3 = qw.QPushButton("Pick Corner 3")
+        self.btn_c1 = gc.QPushButton("Pick Corner 1")
+        self.btn_c2 = gc.QPushButton("Pick Corner 2")
+        self.btn_c3 = gc.QPushButton("Pick Corner 3")
+        self._corner_buttons = (self.btn_c1, self.btn_c2, self.btn_c3)
+        for button in self._corner_buttons:
+            button.setCheckable(True)
 
         inputLayout.addWidget(self.btn_c1,0,3)
         inputLayout.addWidget(self.btn_c2,1,3)
         inputLayout.addWidget(self.btn_c3,2,3)
         
-        self.btn_make_grid = qw.QPushButton("Make grid")
+        self.btn_make_grid = gc.QPushButton("Make grid")
         inputLayout.addWidget(self.btn_make_grid,5,0)
-        self.btn_clear = qw.QPushButton("Clear grid")
+        self.btn_clear = gc.QPushButton("Clear grid")
         inputLayout.addWidget(self.btn_clear,5,1)
-        self.btn_clear_prog = qw.QPushButton("Clear progress")
+        self.btn_clear_prog = gc.QPushButton("Clear progress")
         inputLayout.addWidget(self.btn_clear_prog,5,2)
 
-        self.btn_select = qw.QPushButton("Select Points")
+        self.btn_select = gc.QPushButton("Select Points")
         self.btn_select.setCheckable(True)
-        self.btn_delete_selected = qw.QPushButton("Delete Selected")
-        self.btn_add_manual = qw.QPushButton("Add Manual")
+        self.btn_delete_selected = gc.QPushButton("Delete Selected")
+        self.btn_add_manual = gc.QPushButton("Add Manual")
         self.btn_add_manual.setCheckable(True)
 
         inputLayout.addWidget(self.btn_select,6,0)
         inputLayout.addWidget(self.btn_delete_selected,6,1)
         inputLayout.addWidget(self.btn_add_manual,7,0)
+        self.btn_undo_manual = gc.QPushButton("Undo")
+        inputLayout.addWidget(self.btn_undo_manual,7,1)
+        self._mode_buttons = (*self._corner_buttons, self.btn_select, self.btn_add_manual)
 
         # Connections
         self.btn_make_grid.clicked.connect(self.make_grid)
-        self.btn_c1.clicked.connect(lambda: self.set_pick_mode(1))
-        self.btn_c2.clicked.connect(lambda: self.set_pick_mode(2))
-        self.btn_c3.clicked.connect(lambda: self.set_pick_mode(3))
+        for corner, button in enumerate(self._corner_buttons, 1):
+            button.toggled.connect(lambda checked, corner=corner: self.set_pick_mode(corner, checked))
         self.btn_select.toggled.connect(self.toggle_select_mode)
         self.btn_delete_selected.clicked.connect(self.delete_selected)
         self.btn_add_manual.toggled.connect(self.toggle_add_manual_mode)
+        self.btn_undo_manual.clicked.connect(self.undo_manual_point)
         self.btn_clear.clicked.connect(self.clear_grid)
         self.btn_clear_prog.clicked.connect(lambda: self.update_done(None,None))
 
         #Defaults
         self.grid=None
         self.gridCR=None
+        self._manual_points = []
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        qw.QApplication.instance().installEventFilter(self)
+
+    def hideEvent(self, event):
+        qw.QApplication.instance().removeEventFilter(self)
+        self._clear_modes()
+        super().hideEvent(event)
+
+    def eventFilter(self, watched, event):
+        if watched is self and event.type() == QtCore.QEvent.Type.WindowDeactivate:
+            self._clear_modes()
+        elif (event.type() == QtCore.QEvent.Type.MouseButtonRelease and
+              isinstance(watched, qw.QWidget)):
+            widget = qw.QApplication.widgetAt(event.globalPosition().toPoint())
+            if widget is None:
+                widget = watched
+            if widget is self.plot or self.plot.isAncestorOf(widget):
+                return False
+            if widget in self._mode_buttons:
+                return False
+            keep_manual = widget is self.btn_undo_manual
+            active = tuple(button for button in self._mode_buttons
+                           if button.isChecked() and
+                           not (keep_manual and button is self.btn_add_manual))
+            if active:
+                # Defer until the clicked control has processed the release.
+                QtCore.QTimer.singleShot(0, lambda: self._clear_modes(active))
+        return super().eventFilter(watched, event)
+
+    def _clear_modes(self, buttons=None):
+        for button in self._mode_buttons if buttons is None else buttons:
+            button.setChecked(False)
 
     def _connect_scan_logic(self,logic):
         setattr(self,'scanning_data_logic',logic)
@@ -237,8 +279,13 @@ class GridApp(qw.QWidget):
         self.maxP_spinbox.blockSignals(False)
         self.minP_spinbox.blockSignals(False)
 
-    def set_pick_mode(self, corner):
-        self.pick_mode = corner
+    def set_pick_mode(self, corner, checked):
+        if checked:
+            self._clear_modes(button for button in self._mode_buttons
+                              if button is not self._corner_buttons[corner-1])
+            self.pick_mode = corner
+        elif self.pick_mode == corner:
+            self.pick_mode = None
 
     def mouse_moved(self, evt):
         pos = evt[0]
@@ -260,7 +307,7 @@ class GridApp(qw.QWidget):
             self.update_done()
             self.scatter_select.setData(*self._select_data.T)
 
-            self.pick_mode = None
+            self._corner_buttons[self.pick_mode-1].setChecked(False)
             return
 
         if self.add_manual_mode:
@@ -274,8 +321,8 @@ class GridApp(qw.QWidget):
     def toggle_select_mode(self, checked):
         self.select_mode = checked
         if checked:
-            self.add_manual_mode = False
-            self.btn_add_manual.setChecked(False)
+            self._clear_modes(button for button in self._mode_buttons
+                              if button is not self.btn_select)
         else:
             self.selected_indices = set()
             self.update_selection_highlight()
@@ -283,8 +330,8 @@ class GridApp(qw.QWidget):
     def toggle_add_manual_mode(self, checked):
         self.add_manual_mode = checked
         if checked:
-            self.select_mode = False
-            self.btn_select.setChecked(False)
+            self._clear_modes(button for button in self._mode_buttons
+                              if button is not self.btn_add_manual)
             self.selected_indices = set()
             self.update_selection_highlight()
 
@@ -293,10 +340,35 @@ class GridApp(qw.QWidget):
         if self.grid is None or len(self.grid) == 0:
             self.grid = point
             self.gridCR = []
+            self._manual_points = []
         else:
             self.grid = np.vstack([self.grid, point])
         self.gridCR.append(f'M{len(self.grid)-1}')
+        self._manual_points.append(True)
         self.scatter.setData(self.grid[:, 0], self.grid[:, 1])
+        self.sig_grid_updated.emit([list(gI) for gI in self.grid], self.gridCR)
+
+    def undo_manual_point(self):
+        if self.grid is None or not self._manual_points:
+            return
+        manual_indices = [i for i, is_manual in enumerate(self._manual_points) if is_manual]
+        if not manual_indices:
+            return
+        idx = manual_indices[-1]
+        keep = [i for i in range(len(self.grid)) if i != idx]
+        self.grid = self.grid[keep]
+        self.gridCR = [self.gridCR[i] for i in keep]
+        self._manual_points = [self._manual_points[i] for i in keep]
+        self.selected_indices = {
+            selected_idx - (selected_idx > idx)
+            for selected_idx in self.selected_indices
+            if selected_idx != idx
+        }
+        if len(self.grid):
+            self.scatter.setData(self.grid[:, 0], self.grid[:, 1])
+        else:
+            self.scatter.setData([])
+        self.update_selection_highlight()
         self.sig_grid_updated.emit([list(gI) for gI in self.grid], self.gridCR)
 
     def toggle_nearest_point_selection(self, x, y):
@@ -337,6 +409,7 @@ class GridApp(qw.QWidget):
 
     def clear_grid(self):
         self.grid=None
+        self._manual_points = []
         self.update_grid()
 
     def delete_selected(self):
@@ -345,6 +418,7 @@ class GridApp(qw.QWidget):
         keep = [i for i in range(len(self.grid)) if i not in self.selected_indices]
         self.grid = self.grid[keep]
         self.gridCR = [self.gridCR[i] for i in keep]
+        self._manual_points = [self._manual_points[i] for i in keep]
         self.selected_indices = set()
         if len(self.grid):
             self.scatter.setData(self.grid[:, 0], self.grid[:, 1])
@@ -403,6 +477,7 @@ class GridApp(qw.QWidget):
                     self.gridCR.append(f'C{i}R{j}')
 
             self.grid = np.array(grid)
+            self._manual_points = [False] * len(self.grid)
             self.selected_indices = set()
             self.update_selection_highlight()
             self.update_done()

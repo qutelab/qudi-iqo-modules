@@ -635,9 +635,9 @@ class NIXSeriesFiniteSamplingInput(FiniteSamplingInputInterface):
                 for num, ai_channel in enumerate(self.__active_channels['ai_channels']):
                     if averageQ:
                         if self._sample_on_external_clock_analog:
-                            data[ai_channel] = np.mean(data_buffer[num * number_of_samples_A:(num + 1) * number_of_samples_A]) #np.array([
+                            data[ai_channel] = np.array([np.mean(data_buffer[num * number_of_samples_A:(num + 1) * number_of_samples_A])]) #
                         else:  #Internal clock min sample of 2, but we only want 1.
-                            data[ai_channel] = data_buffer[num * number_of_samples_A:(num + 1) * number_of_samples_A][-1]
+                            data[ai_channel] = data_buffer[num * number_of_samples_A:(num + 1) * number_of_samples_A][-1:]
                     else:
                         data[ai_channel] = data_buffer[num * number_of_samples_A:(num + 1) * number_of_samples_A]
 

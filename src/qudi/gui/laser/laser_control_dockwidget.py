@@ -23,6 +23,7 @@ If not, see <https://www.gnu.org/licenses/>.
 __all__ = ('LaserControlDockWidget',)
 
 from PySide6 import QtCore, QtWidgets
+from qudi.gui import gui_classes as gc
 
 from qudi.util.widgets.scientific_spinbox import ScienDSpinBox
 from qudi.util.widgets.slider import DoubleSlider
@@ -65,14 +66,14 @@ class LaserControlDockWidget(AdvancedDockWidget):
 
         # generate child widgets
         # ToDo: Use toggle switches
-        self.laser_button = QtWidgets.QPushButton('Laser')
+        self.laser_button = gc.QPushButton('Laser')
         self.laser_button.setCheckable(True)
         main_layout.addWidget(self.laser_button, 0, 0)
-        self.shutter_button = QtWidgets.QPushButton('Shutter')
+        self.shutter_button = gc.QPushButton('Shutter')
         self.shutter_button.setCheckable(True)
         main_layout.addWidget(self.shutter_button, 0, 1)
-        self.connect_button = QtWidgets.QPushButton('Connect')
-        self.disconnect_button  = QtWidgets.QPushButton('Disconnect')
+        self.connect_button = gc.QPushButton('Connect')
+        self.disconnect_button  = gc.QPushButton('Disconnect')
         main_layout.addWidget(self.connect_button,1,0)
         main_layout.addWidget(self.disconnect_button,1,1)
 
@@ -199,7 +200,7 @@ class LaserControlDockWidget(AdvancedDockWidget):
 
         self.piezo_group = QtWidgets.QGroupBox('Piezo')
         layout = QtWidgets.QHBoxLayout(self.piezo_group)
-        self.piezo_button = QtWidgets.QPushButton('Enable')
+        self.piezo_button = gc.QPushButton('Enable')
         self.piezo_button.setCheckable(True)
         self.piezo_voltage_spinbox = ScienDSpinBox()
         self.piezo_voltage_spinbox.setSuffix('V')

@@ -23,6 +23,7 @@ __all__ = ['SpectrometerControlWidget']
 
 from PySide6 import QtCore
 from PySide6 import QtWidgets
+from qudi.gui import gui_classes as gc
 
 from qudi.util.widgets.toggle_switch import ToggleSwitch
 
@@ -40,11 +41,11 @@ class SpectrometerControlWidget(QtWidgets.QWidget):
         # main_layout.setSpacing(5)
 
         # Control buttons
-        self.acquire_button = QtWidgets.QPushButton('Acquire Spectrum')
+        self.acquire_button = gc.QPushButton('Acquire Spectrum')
         self.acquire_button.setToolTip('Acquire a new spectrum.')
         main_layout.addWidget(self.acquire_button, 0, 0)
 
-        self.spectrum_live_button = QtWidgets.QPushButton('Live Spectrum')
+        self.spectrum_live_button = gc.QPushButton('Live Spectrum')
         self.spectrum_live_button.setToolTip(
             'Collect continuously, last N scans stored and averaged'
         )
@@ -58,7 +59,7 @@ class SpectrometerControlWidget(QtWidgets.QWidget):
                                                 QtWidgets.QSizePolicy.Policy.Fixed)
         main_layout.addWidget(self.save_spectrum_button, 0, 2)
 
-        self.background_button = QtWidgets.QPushButton('Acquire Background')
+        self.background_button = gc.QPushButton('Acquire Background')
         self.background_button.setToolTip('Acquire a new background spectrum.')
         main_layout.addWidget(self.background_button, 1, 0)
 

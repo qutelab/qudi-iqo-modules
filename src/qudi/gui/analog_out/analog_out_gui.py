@@ -2,6 +2,7 @@
 """Simple GUI for manually controlling analog output setpoints."""
 
 from PySide6 import QtCore, QtWidgets
+from qudi.gui import gui_classes as gc
 
 from qudi.core.connector import Connector
 from qudi.core.module import GuiBase
@@ -11,7 +12,7 @@ from qudi.logic.analog_out_logic import AnalogOutLogic
 class AnalogOutMainWindow(QtWidgets.QMainWindow):
     """Window containing one control row per output channel."""
 
-    def __init__(self, constraints):
+    def __init__(self, constraints, configured_channels):
         super().__init__()
         self.setWindowTitle('qudi: Analog Output')
         widget = QtWidgets.QWidget()
@@ -24,7 +25,7 @@ class AnalogOutMainWindow(QtWidgets.QMainWindow):
 
         units = constraints.channel_units
         limits = constraints.channel_limits
-        for row, channel in enumerate(constraints.setpoint_channels):
+        for row, channel in enumerate(configured_channels):
             unit = units[channel]
             label = QtWidgets.QLabel(f'{channel} ({unit}):' if unit else f'{channel}:')
             value_spinbox = QtWidgets.QDoubleSpinBox()
@@ -33,9 +34,9 @@ class AnalogOutMainWindow(QtWidgets.QMainWindow):
             value_spinbox.setSingleStep(0.0001)
             value_spinbox.setToolTip(f'Allowed range: {limits[channel]} {unit}'.strip())
             value_spinbox.setEnabled(False)
-            set_button = QtWidgets.QPushButton('Set')
+            set_button = gc.QPushButton('Set')
             set_button.setEnabled(False)
-            get_button = QtWidgets.QPushButton('Get')
+            get_button = gc.QPushButton('Get')
             self.main_layout.addWidget(label, row, 0)
             self.main_layout.addWidget(value_spinbox, row, 1)
             self.main_layout.addWidget(set_button, row, 2)
@@ -67,7 +68,7 @@ class AnalogOutGui(GuiBase):
 
     def on_activate(self):
         logic = self._analog_out_logic()
-        self._mw = AnalogOutMainWindow(logic.constraints)
+        self._mw = AnalogOutMainWindow(logic.constraints, logic._control_channels)
         self.sigSetValue.connect(logic.set_value, QtCore.Qt.ConnectionType.QueuedConnection)
         self.sigGetValue.connect(logic.get_value, QtCore.Qt.ConnectionType.QueuedConnection)
         logic.sigValueChanged.connect(self._value_changed, QtCore.Qt.ConnectionType.QueuedConnection)

@@ -56,7 +56,7 @@ class SimpleScanLogic(LogicBase):
     simple_scan_logic:
         module.Class: 'simple_scan_logic.SimpleScanLogic'
         connect:
-            analog_out_device: process_control_dummy  #Analog output module
+            analog_out: analog_out_logic  #Analog output module
             laser: laser_dummy  #Which laser to use for power scanning
             laser_piezo: laser_dummy  #Which laser to use for piezo scanning
             wavemeter: wavemeter_dummy  #For use with laser_piezo scanning
@@ -64,24 +64,19 @@ class SimpleScanLogic(LogicBase):
             data_scanner: finite_sampling_input_dummy
             awg: simple_awg_logic
             powermeter: powermeter  #If available, this can be used with analog_out_device and laser
-        options: 
-            analog_out_channels: #list of scannable analog output channel names. If not provided, uses all available.
-                - ao0
-                - ao1
     """
 
     # declare connectors
-    _data_scanner = Connector(name='data_scanner', interface=FiniteSamplingInputInterface)
-    _analog_out_device = Connector(name='analog_out_device', interface=ProcessSetpointInterface)
-    _laser = Connector(name='laser', interface=SimpleLaserInterface, optional=True)
-    _laser_piezo = Connector(name='laser_piezo', interface=SimpleLaserInterface, optional=True)
+    _data_scanner = Connector(name='data_scanner', interface='FiniteSamplingInputInterface')
+    _analog_out = Connector(name='analog_out', interface='AnalogOutLogic')
+    _laser = Connector(name='laser', interface='SimpleLaserInterface', optional=True)
+    _laser_piezo = Connector(name='laser_piezo', interface='SimpleLaserInterface', optional=True)
     _wavemeter = Connector(name='wavemeter', interface='DataInStreamInterface', optional=True)
-    _microwave = Connector(name='microwave', interface=MicrowaveInterface, optional=True)
+    _microwave = Connector(name='microwave', interface='MicrowaveInterface', optional=True)
     _awg = Connector(name='awg', interface='SimpleAWGLogic', optional=True)
     _powermeter = Connector(name='powermeter', interface='ProcessValueInterface', optional=True)
 
     # declare config options
-    _analog_out_channels = ConfigOption(name='analog_out_channels', default=[])
     _save_thumbnails = ConfigOption(name='save_thumbnails', default=True)
 
     # declare status variables
@@ -438,28 +433,27 @@ class SimpleScanLogic(LogicBase):
         def enable_daq_internal_clock(self): #Ensure enable clock enabled for non-gated/pulsed measurements.
             self._data_scanner().set_external_clock(False,False,False)
 
-        if self._analog_out_device.is_connected:
-            def _analog_out_device_chan_state_set(enable=False):
-                self._analog_out_device_chan_state_current = self._analog_out_device().get_activity_state(self._analog_out_channel_select)
-                if enable and not self._analog_out_device_chan_state_current: #Set to True if not currently enabled for enable=True
-                    self._analog_out_device().set_activity_state(self._analog_out_channel_select,True)
-                elif not enable and not self._analog_out_device_chan_state_current: #Set to False if it was set to False before for enable=False
-                    self._analog_out_device().set_activity_state(self._analog_out_channel_select,False)
+        if self._analog_out.is_connected:
+            # def _analog_out_chan_state_set(enable=False):
+            #     self._analog_out_chan_state_current = self._analog_out().get_activity_state(self._analog_out_channel_select)
+            #     if enable and not self._analog_out_chan_state_current: #Set to True if not currently enabled for enable=True
+            #         self._analog_out().set_activity_state(self._analog_out_channel_select,True)
+            #     elif not enable and not self._analog_out_chan_state_current: #Set to False if it was set to False before for enable=False
+            #         self._analog_out().set_activity_state(self._analog_out_channel_select,False)
                 
-            if len(self._analog_out_channels)==0:
-                self._analog_out_channels = list(self._analog_out_device()._setpoints.keys())
-            if len(self._analog_out_channels)>0:
-                self._analog_out_channel_select = self._analog_out_channels[0]
+
+            if len(self._analog_out()._control_channels)>0:
+                self._analog_out_channel_select = self._analog_out()._control_channels[0]
                 self.analogOutScanner = self.ScanDevice("Analog Out Scanner",
-                        lambda x: self._analog_out_device().set_setpoint(channel=getattr(self,'_analog_out_channel_select'), value=x),
+                        lambda x: self._analog_out().set_value(channel=getattr(self,'_analog_out_channel_select'), value=x),
                         data_labels=['Voltage'], # x, y1, y2,...
                         data_units=['V'],
                         static_read_parameters={},
                         static_set_parameters={"Analog Output Channel": (
-                            '_analog_out_channel_select',self._analog_out_channel_select,None,self._analog_out_channels)}, 
-                        start_function=lambda : (enable_daq_internal_clock(self), _analog_out_device_chan_state_set(True)),
-                        end_function=lambda : _analog_out_device_chan_state_set(False),
-                        dependencies=['_analog_out_device'],
+                            '_analog_out_channel_select',self._analog_out_channel_select,None,self._analog_out()._control_channels)}, 
+                        start_function=lambda : (enable_daq_internal_clock(self), self._analog_out().set_enable_channel(self._analog_out_channel_select,True)),
+                        end_function=lambda : self._analog_out().restore_enable_channel(self._analog_out_channel_select),
+                        dependencies=['_analog_out'],
                         parent = self
                 )
             if self._powermeter.is_connected:
