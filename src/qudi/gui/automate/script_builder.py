@@ -3,6 +3,7 @@ import os
 import json
 import time
 from turtle import position
+import numpy as np
 
 from qudi.core.module import GuiBase
 from qudi.core.connector import Connector
@@ -19,14 +20,6 @@ from qudi.gui import gui_classes as gc
 from qudi.util.mutex import RecursiveMutex, Mutex
 from qudi.core.configoption import ConfigOption
 from qudi.util.widgets.scientific_spinbox import ScienDSpinBox
-#Logic imports for automation functions
-from qudi.logic.scanning_probe_logic import ScanningProbeLogic
-from qudi.logic.scanning_optimize_logic import ScanningOptimizeLogic
-from qudi.logic.scanning_data_logic import ScanningDataLogic
-from qudi.logic.spectrometer_logic import SpectrometerLogic
-from qudi.logic.simple_scan_logic import SimpleScanLogic
-from qudi.logic.positioner_logic import PositionerLogic
-
 
 import importlib
 import qudi.gui.automate.grid_maker as grid_maker
@@ -193,12 +186,13 @@ class FunctionCatalog(QtCore.QObject):
         if duration_s >0.01:  #DAQ has min rate of 1 Hz, so collect multiple and average.
             scanner.set_sample_rate(100/duration_s)
             scanner.set_frame_size(100)
+            result = scanner.acquire_frame(frame_size=100)
+            result = {key:[np.mean(values)] for key,values in result.items()}
         else:
             scanner.set_sample_rate(1/duration_s)
             scanner.set_frame_size(1)
-
-        scanner.set_frame_size(1)
-        result = scanner.acquire_frame(continue_acquiring=True)
+            result = scanner.acquire_frame(frame_size=1)
+        
         resultStr = 'Scanner values:\n' + '\n'.join([f'   {channel} : {values[0]}' for channel,values in result.items()])
 
         self.sigFuncComplete.emit(resultStr)
