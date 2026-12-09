@@ -358,7 +358,6 @@ class SimpleScanLogic(LogicBase):
                     self.result = None
                     return
 
-                #self.result = self.scanner().get_buffered_samples(self.scanner().frame_size)
                 self.result = self.scanner().acquire_frame(continue_acquiring=True)
             except Exception as e:
                 self.result = None
@@ -893,6 +892,8 @@ class SimpleScanLogic(LogicBase):
                 self._scan_stop_event.set()
             if self.module_state() == 'locked':
                 self.module_state.unlock()  #Stop scanning before turning off device.
+            while self._scan_worker._running:  #Wait for current acquisition to finish before stopping tasks.
+                pass
             self._data_scanner().stop_buffered_acquisition()
             try:
                 self.device_dict[self._device_select].end_scan()
