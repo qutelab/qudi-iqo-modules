@@ -709,12 +709,15 @@ class ScriptBuilder(QMainWindow):
         self.catalog = self.parent._functionCatalog
         self.grid_maker = self.parent._grid_maker
         self.script = []
+        self._script_meta = {}
         self.coordinate_list = None
         self.logfile_path = None
-        self._log_open = False
         self.folder_path = None
         self.printLogToConsole = True
+        self.suppress_completion_dialog=False
+
         self._continue_possible = False
+        self._log_open = False
 
         cw = QWidget()
         self.setCentralWidget(cw)
@@ -754,8 +757,8 @@ class ScriptBuilder(QMainWindow):
         self.run_btn.clicked.connect(self.start_script, Qt.QueuedConnection)
         self.stop_btn.clicked.connect(lambda: self.finish_script(True), Qt.QueuedConnection)
         self.continue_btn.clicked.connect(self.continue_script, Qt.QueuedConnection)
-        self.save_btn.clicked.connect(self.save_script)
-        self.load_btn.clicked.connect(self.load_script)
+        self.save_btn.clicked.connect(self.save_script_prompt)
+        self.load_btn.clicked.connect(self.load_script_prompt)
 
         self.progress = QProgressBar()
         self.loop_progress = QProgressBar()
@@ -879,23 +882,39 @@ class ScriptBuilder(QMainWindow):
             self.folder_path = None
         self.catalog.folder_path = self.folder_path
 
-    def save_script(self):
+    def save_script_prompt(self):
         path, _ = QFileDialog.getSaveFileName(self, "Save Script", filter="JSON (*.json)")
         if path:
-            self._refresh_script_order()
-            with open(path, "w") as f:
-                json.dump(self.script, f, indent=2)
+            self.save_script(path)
+            
+    def save_script(self,path, meta={}):
+        self._refresh_script_order()
+        script = self.script
+        if meta:
+            self._script_meta.update(meta)
+        if self._script_meta:
+            script += [self._script_meta]
+        with open(path, "w") as f:
+            json.dump(script, f, indent=2)
 
-    def load_script(self):
+    def load_script_prompt(self):
         path, _ = QFileDialog.getOpenFileName(self, "Load Script", filter="JSON (*.json)")
         if path:
-            with open(path) as f:
-                self.script = json.load(f)
+            self.load_script(path)
 
-            self.script_list.clear()
-            for entry in self.script:
-                self.script_list.addItem(self._format_entry(entry))
-                self.script_list.item(self.script_list.count()-1).setData(Qt.UserRole, entry)
+    def load_script(self,path):
+        with open(path) as f:
+            self.script = json.load(f)
+
+        if 'meta' in self.script:
+            self._script_meta = self.script.pop('meta')
+            #if 'run_folder' in self._script_meta:
+            #    self._script_meta.pop('run_folder')  #Delete previous location where script was run from metadata.
+
+        self.script_list.clear()
+        for entry in self.script:
+            self.script_list.addItem(self._format_entry(entry))
+            self.script_list.item(self.script_list.count()-1).setData(Qt.UserRole, entry)
 
     def log_result(self, result):  #Shouldn't be open more than once at a time, but just in case
         while self._log_open:  #Wait until log is free
@@ -934,7 +953,7 @@ class ScriptBuilder(QMainWindow):
                 total += multipliers[-1]
         return total, grid_break_N
 
-    def start_script(self):
+    def start_script(self, suppress_completion_dialog=False):
         if len(self.script)==0:
             return
         
@@ -942,15 +961,18 @@ class ScriptBuilder(QMainWindow):
             # self.select_folder()
             # if self.folder_path is None:  #User cancelled folder selection
             #     return
+            self._script_start_time = time.strftime('%Y%m%d_%H%M%S', time.localtime())
             try:
-                self.folder_path = f'{self.parent.module_default_data_dir}/{time.strftime('%Y%m%d_%H%M%S', time.localtime())}'
+                self.folder_path = f'{self.parent.module_default_data_dir}/{self._script_start_time}'
                 self.catalog.folder_path = self.folder_path
                 os.makedirs(self.folder_path,exist_ok=True)
             except:
                 self.log.error('Unable to make default folder, stopping script')
                 return
 
-        self.logfile_path = f"{self.folder_path}/log_{time.strftime('%Y%m%d_%H%M%S', time.localtime())}.txt"
+        self.suppress_completion_dialog = suppress_completion_dialog
+
+        self.logfile_path = f"{self.folder_path}/log_{self._script_start_time}.txt"
 
         if (self.coordinate_list is None) or (not self.grid_checkbox.isChecked()):
             self._coordinate_list = [[self.parent.scanning_logic().scanner_position[coord] for coord in ['x','y','z']]]
@@ -958,7 +980,7 @@ class ScriptBuilder(QMainWindow):
         else:
             self._coordinate_list = [coordI+[self._initial_z] for coordI in self.coordinate_list]
             self._coord_labels = self.coordinate_list_CR
-            self.grid_maker.save_plot(f"{self.folder_path}/plot_{time.strftime('%Y%m%d_%H%M%S', time.localtime())}.png")
+            self.grid_maker.save_plot(f"{self.folder_path}/plot_{self._script_start_time}.png")
 
         self._refresh_script_order()
         self._set_running(True)
@@ -1004,7 +1026,6 @@ class ScriptBuilder(QMainWindow):
                 self._current_script_idx+=-1
             self.next_script_step(no_increment=True)
 
-    
 
     @QtCore.Slot()
     def next_script_step(self, result=None, no_increment=False):
@@ -1063,8 +1084,7 @@ class ScriptBuilder(QMainWindow):
         except Exception as e:
             self.finish_script(error=e)
             return
-
-
+        
 
     def finish_script(self,interrupted=False,error=None):
         if not self._running:
@@ -1076,16 +1096,20 @@ class ScriptBuilder(QMainWindow):
         if interrupted:
             self.catalog.finish(True)
             self.log_result("Script execution interrupted by user")
-            QMessageBox.information(self, "Done", "Execution interrupted by user")
+            if not self.suppress_completion_dialog:
+                QMessageBox.information(self, "Done", "Execution interrupted by user")
         elif error is not None:
             self.catalog.finish(True)
             self.log_result(f"Script execution failed due to error: {error}")
-            QMessageBox.information(self, "Script error", f"Script execution failed due to error:\n{error}")
+            if not self.suppress_completion_dialog:
+                QMessageBox.information(self, "Script error", f"Script execution failed due to error:\n{error}")
         else:
             self._continue_possible = False
             self.catalog.finish(False)
             self.log_result("Script execution complete")
-            QMessageBox.information(self, "Done", "Execution complete, selected folder reset.")
+            self.save_script(self.folder_path+f"/script_{self._script_start_time}.json")
+            if not self.suppress_completion_dialog:
+                QMessageBox.information(self, "Done", "Execution complete, selected folder reset.")
             self.folder_path = None  #Assume that next execution needs a new folder.
         self._set_running(False)
 
