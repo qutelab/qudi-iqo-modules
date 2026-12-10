@@ -702,6 +702,8 @@ class ScriptBuilderGUI(GuiBase):
 
 
 class ScriptBuilder(QMainWindow):
+    sigStartRequested = QtCore.Signal(bool)
+
     def __init__(self, parent):
         super().__init__()
         self.parent=parent
@@ -750,6 +752,7 @@ class ScriptBuilder(QMainWindow):
         self.save_btn = gc.QPushButton("Save Script")
         self.load_btn = gc.QPushButton("Load Script")
 
+        self.sigStartRequested.connect(self._start_script, Qt.QueuedConnection)
         self.edit_btn.clicked.connect(self.edit_function)
         self.delete_btn.clicked.connect(self.delete_function)
         self.grid_btn.clicked.connect(self.create_grid)
@@ -904,12 +907,14 @@ class ScriptBuilder(QMainWindow):
 
     def load_script(self,path):
         with open(path) as f:
-            self.script = json.load(f)
+            script = json.load(f)
 
-        if 'meta' in self.script:
-            self._script_meta = self.script.pop('meta')
-            #if 'run_folder' in self._script_meta:
-            #    self._script_meta.pop('run_folder')  #Delete previous location where script was run from metadata.
+        self.script=[]
+        for entry in script:
+            if 'meta' in entry:
+                self._script_meta = entry
+            else:
+                self.script.append(entry)
 
         self.script_list.clear()
         for entry in self.script:
@@ -954,13 +959,21 @@ class ScriptBuilder(QMainWindow):
         return total, grid_break_N
 
     def start_script(self, suppress_completion_dialog=False):
+        """Start on the GUI thread; calls from other threads return after queuing."""
+        if QtCore.QThread.currentThread() != self.thread():
+            self.sigStartRequested.emit(suppress_completion_dialog)
+            return
+        self._start_script(suppress_completion_dialog)
+
+    @QtCore.Slot(bool)
+    def _start_script(self, suppress_completion_dialog=False):
+        if self._running:
+            self.parent.log.warning('Script is already running; ignoring start request')
+            return
         if len(self.script)==0:
             return
         
         if (self.folder_path is None) or (not os.path.isdir(self.folder_path)):
-            # self.select_folder()
-            # if self.folder_path is None:  #User cancelled folder selection
-            #     return
             self._script_start_time = time.strftime('%Y%m%d_%H%M%S', time.localtime())
             try:
                 self.folder_path = f'{self.parent.module_default_data_dir}/{self._script_start_time}'
