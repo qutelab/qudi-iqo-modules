@@ -1,3 +1,4 @@
+import csv
 import sys
 from unicodedata import name
 import numpy as np
@@ -143,17 +144,22 @@ class GridApp(qw.QWidget):
         self.btn_clear_prog = gc.QPushButton("Clear progress")
         inputLayout.addWidget(self.btn_clear_prog,5,2)
 
+        self.btn_load_points = gc.QPushButton("Load points")
+        self.btn_save_points = gc.QPushButton("Save points")
+        inputLayout.addWidget(self.btn_load_points,6,0)
+        inputLayout.addWidget(self.btn_save_points,6,1)
+
         self.btn_select = gc.QPushButton("Select Points")
         self.btn_select.setCheckable(True)
         self.btn_delete_selected = gc.QPushButton("Delete Selected")
         self.btn_add_manual = gc.QPushButton("Add Manual")
         self.btn_add_manual.setCheckable(True)
 
-        inputLayout.addWidget(self.btn_select,6,0)
-        inputLayout.addWidget(self.btn_delete_selected,6,1)
-        inputLayout.addWidget(self.btn_add_manual,7,0)
+        inputLayout.addWidget(self.btn_select,7,0)
+        inputLayout.addWidget(self.btn_delete_selected,7,1)
+        inputLayout.addWidget(self.btn_add_manual,8,0)
         self.btn_undo_manual = gc.QPushButton("Undo")
-        inputLayout.addWidget(self.btn_undo_manual,7,1)
+        inputLayout.addWidget(self.btn_undo_manual,8,1)
         self._mode_buttons = (*self._corner_buttons, self.btn_select, self.btn_add_manual)
 
         # Connections
@@ -166,6 +172,8 @@ class GridApp(qw.QWidget):
         self.btn_undo_manual.clicked.connect(self.undo_manual_point)
         self.btn_clear.clicked.connect(self.clear_grid)
         self.btn_clear_prog.clicked.connect(lambda: self.update_done(None,None))
+        self.btn_load_points.clicked.connect(self.load_points_prompt)
+        self.btn_save_points.clicked.connect(self.save_points_prompt)
 
         #Defaults
         self.grid=None
@@ -411,6 +419,76 @@ class GridApp(qw.QWidget):
         self.grid=None
         self._manual_points = []
         self.update_grid()
+
+    def load_points_prompt(self):
+        path, _ = qw.QFileDialog.getOpenFileName(self, "Load points", filter="CSV files (*.csv)")
+        if path:
+            try:
+                self.load_points(path)
+            except (OSError, UnicodeError, csv.Error, ValueError) as error:
+                qw.QMessageBox.warning(self, "Load points", str(error))
+
+    def save_points_prompt(self):
+        path, _ = qw.QFileDialog.getSaveFileName(self, "Save points", filter="CSV files (*.csv)")
+        if path:
+            if not os.path.splitext(path)[1]:
+                path += '.csv'
+            try:
+                self.save_points(path)
+            except (OSError, UnicodeError, csv.Error, ValueError) as error:
+                qw.QMessageBox.warning(self, "Save points", str(error))
+
+    def save_points(self, filepath):
+        """Save points, labels, and manual-point flags to a CSV file."""
+        if self.grid is None or len(self.grid) == 0:
+            raise ValueError("There are no points to save.")
+        with open(filepath, 'w', newline='', encoding='utf-8') as file:
+            writer = csv.writer(file)
+            writer.writerow(('x', 'y', 'label', 'manual'))
+            for point, label, manual in zip(self.grid, self.gridCR, self._manual_points):
+                writer.writerow((point[0], point[1], label, int(manual)))
+
+    def load_points(self, filepath):
+        """Replace the grid from a CSV with x and y columns and optional label and manual columns.
+
+        The manual column, when present, must contain 0 or 1. Errors are raised
+        without changing the existing grid.
+        """
+        points, labels, manual_points = [], [], []
+        with open(filepath, newline='', encoding='utf-8-sig') as file:
+            reader = csv.DictReader(file, strict=True)
+            fields = reader.fieldnames
+            if (not fields or len(fields) != len(set(fields)) or
+                    not {'x', 'y'}.issubset(fields) or
+                    set(fields) - {'x', 'y', 'label', 'manual'}):
+                raise ValueError("CSV must have x and y columns, with optional label and manual columns.")
+            for row in reader:
+                if None in row or any(value is None for value in row.values()):
+                    raise ValueError(f"Invalid columns on CSV line {reader.line_num}.")
+                try:
+                    point = (float(row['x']), float(row['y']))
+                except ValueError as error:
+                    raise ValueError(f"Invalid coordinates on CSV line {reader.line_num}.") from error
+                if not np.isfinite(point).all():
+                    raise ValueError(f"Coordinates must be finite on CSV line {reader.line_num}.")
+                manual = row.get('manual', '0')
+                if manual not in ('0', '1'):
+                    raise ValueError(f"Manual flag must be 0 or 1 on CSV line {reader.line_num}.")
+                points.append(point)
+                labels.append(row.get('label', f'P{len(points)-1}'))
+                manual_points.append(manual == '1')
+
+        if not points:
+            raise ValueError("CSV contains no points.")
+        self.grid = np.array(points, dtype=float).reshape(-1, 2)
+        self.gridCR = labels
+        self._manual_points = manual_points
+        self.selected_indices = set()
+        self.update_selection_highlight()
+        self.update_done()
+        self.scatter_select.setData([])
+        self.scatter.setData(self.grid[:, 0], self.grid[:, 1])
+        self.sig_grid_updated.emit([list(point) for point in self.grid], self.gridCR)
 
     def delete_selected(self):
         if self.grid is None or not self.selected_indices:

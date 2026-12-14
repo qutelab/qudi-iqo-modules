@@ -15,12 +15,14 @@ class PicoWorker(QtCore.QObject):
     sigWorkerFinished = QtCore.Signal(object)
     sigAcquireData = QtCore.Signal()
     sigAcquireG2 = QtCore.Signal(int,int,int,str)
+    sigInterrupt = QtCore.Signal()
     dummyMode = False  # For testing offline.
 
     def __init__(self, deviceini=None):
         super().__init__()
         self._deviceini = deviceini
         self.startup()
+        self._interruptRequested = False
         
     def startup(self):
         self._running = False
@@ -36,12 +38,11 @@ class PicoWorker(QtCore.QObject):
             self.sn = None
             self.sigAcquireData.connect(self.acquire_data_dummy, QtCore.Qt.ConnectionType.QueuedConnection)
             self.sigAcquireG2.connect(self.acquire_data_dummy, QtCore.Qt.ConnectionType.QueuedConnection)
+            self.sigInterrupt.connect(lambda : setattr(self,'interruptResuted',True), QtCore.Qt.ConnectionType.QueuedConnection)
         else:
             self.sn = snAPI(systemIni=systemini)
             self.sn.getDevice()
             self.sn.setLogLevel(logLevel=LogLevel.DataFile, onOff=True)
-            self.sn.initDevice(MeasMode.T2)
-            self.sn.loadIniConfig(self._deviceini)
             #self.sn.device.setSyncChannelOffset(-65000)
             self.sigAcquireData.connect(self.acquire_data, QtCore.Qt.ConnectionType.QueuedConnection)
             self.sigAcquireG2.connect(self.acquire_g2, QtCore.Qt.ConnectionType.QueuedConnection)
@@ -50,9 +51,9 @@ class PicoWorker(QtCore.QObject):
     def shutdown(self):
         self.sigAcquireData.disconnect()
         self.sigAcquireG2.disconnect()
+        self.sigInterrupt.disconnect()
         if self._thread is None:
             return
-        #self._stop = True      # Implement measurement interruption?
         self._thread.quit()
         self._thread.wait()
         self._thread = None
@@ -63,11 +64,17 @@ class PicoWorker(QtCore.QObject):
     @QtCore.Slot()
     def acquire_data(self):
         try:
-            # with nidaqmx.Task() as task:
-                # task.ao_channels.add_ao_voltage_chan("Dev1/ao3", min_val=0.0, max_val=5.0)
-                # task.write(0)
-            #sleep(0.1)
-            self.sn.histogram.measure(acqTime=self.max_time, savePTU=False)
+            self.sn.initDevice(MeasMode.T3)
+            self.sn.loadIniConfig(self._deviceini)
+            self.sn.histogram.measure(acqTime=self.max_time, waitFinished=False, savePTU=False)
+
+            while not self.sn.histogram.isFinished():
+                if self._interruptRequested:
+                    self.sn.histogram.stopMeasure()
+                    self.sigWorkerFinished.emit('Acquisition interrupted')
+                    self._interruptRequested=False
+                    return
+                sleep(0.1)
 
             counts, bins = self.sn.histogram.getData()
             counts = counts[1]
@@ -76,12 +83,6 @@ class PicoWorker(QtCore.QObject):
             self.sigWorkerFinished.emit(None)
         except Exception as e:
             self.sigWorkerFinished.emit(e)
-        
-
-        # with nidaqmx.Task() as task:
-            # task.ao_channels.add_ao_voltage_chan("Dev1/ao3", min_val=0.0, max_val=5.0)
-            # task.write(3)
-        #sleep(0.1)
         
     @QtCore.Slot()
     def acquire_g2(self, windowsize_ps, binsize_ps, acquisition_time_ms, root_dir=None):
@@ -92,6 +93,8 @@ class PicoWorker(QtCore.QObject):
                 'binsize_ps' : binsize_ps,
                 'acquisition_time_ms' : acquisition_time_ms
             }
+            self.sn.initDevice(MeasMode.T2)
+            self.sn.loadIniConfig(self._deviceini)
             self.sn.correlation.setG2Parameters(0, 1, windowsize_ps, binsize_ps, False)
             if root_dir is not None:
                 filename = f'{self.g2_timestamp.strftime('%f')[:-3]}_PicoT2_raw.ptu'
@@ -99,9 +102,13 @@ class PicoWorker(QtCore.QObject):
                 savePTU=True
             else:
                 savePTU=False
-            self.sn.correlation.measure(acquisition_time_ms,savePTU=savePTU)
+            self.sn.correlation.measure(acquisition_time_ms, waitFinished=False, savePTU=savePTU)
             
             while not self.sn.correlation.isFinished():
+                if self._interruptRequested:
+                    self.sn.histogram.stopMeasure()
+                    self.sigWorkerFinished.emit('Acquisition interrupted')
+                    self._interruptRequested=False
                 sleep(0.1)
                 
             data, bins = self.sn.correlation.getG2Data()
@@ -165,7 +172,8 @@ class PicoWorker(QtCore.QObject):
         figure = plt.figure()
         plt.plot(self.data[:,0],self.data[:,1])
         plt.grid()
-        plt.xlim([0, 2e6])
+        plimit = self.data[:,0][::-1][self.data[:,1][::-1]>0][0]
+        plt.xlim([0, plimit])
         plt.xlabel('ns')
 
         fig_path = f"{file_path.rsplit('_raw.', 1)[0]}"

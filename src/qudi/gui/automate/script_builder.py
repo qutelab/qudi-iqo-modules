@@ -410,7 +410,7 @@ class FunctionCatalog(QtCore.QObject):
         self.picoharp.max_time = max_time
 
         self.picoharp.sigWorkerFinished.connect(self.finish_measure_lifetime, Qt.QueuedConnection)
-        self.sigInterrupt.connect(lambda : self.picoharp._thread.requestInterruption())
+        self.sigInterrupt.connect(lambda : self.picoharp.sigInterrupt.emit())
         self.picoharp.sigAcquireData.emit()
         #self.sigInterrupt.connect(self.spectrometer_logic().stop)  # Tell interrupt signal how to stop function
 
@@ -438,7 +438,7 @@ class FunctionCatalog(QtCore.QObject):
         # Implementation for recording spectrum
 
         self.picoharp.sigWorkerFinished.connect(self.finish_measure_G2, Qt.QueuedConnection)
-        self.sigInterrupt.connect(lambda : self.picoharp._thread.requestInterruption())
+        self.sigInterrupt.connect(lambda : self.picoharp.sigInterrupt.emit())
         if save_ptu:
             root_dir = self.folder_path
         else:
