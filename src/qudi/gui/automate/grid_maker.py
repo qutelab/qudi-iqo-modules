@@ -589,7 +589,7 @@ class GridApp(qw.QWidget):
         """ Save the current plot (image + grid points) to a file.
 
         The format is chosen from the file extension (e.g. .png, .jpg, .svg).
-        The crosshair lines are hidden during export.
+        The plot is auto-ranged and the crosshair lines are hidden during export.
         """
         filepath = str(filepath)
         ext = os.path.splitext(filepath)[1].lower()
@@ -601,6 +601,7 @@ class GridApp(qw.QWidget):
         self.vLine.hide()
         self.hLine.hide()
         try:
+            self.vb.autoRange()
             if ext == '.svg':
                 exporter = SVGExporter(self.plot.plotItem)
             else:

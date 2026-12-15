@@ -403,15 +403,19 @@ class FunctionCatalog(QtCore.QObject):
 
     
     @register(dep='picoharp', params={
-        "max_time": {"type": int, "default": lambda ctx: 30000},
+        "acquisition_time_ms": {"type": int, "default": lambda ctx: 30000},
+        "binning_2pN": {"type": int, "default": lambda ctx: 8},
+        "save_ptu": {"type": bool, "default": lambda ctx: False},
     })
-    def pico_measure_lifetime(self, max_time):
+    def pico_measure_lifetime(self, acquisition_time_ms,binning_2pN, save_ptu):
         # Implementation for recording spectrum
-        self.picoharp.max_time = max_time
-
         self.picoharp.sigWorkerFinished.connect(self.finish_measure_lifetime, Qt.QueuedConnection)
         self.sigInterrupt.connect(lambda : self.picoharp.sigInterrupt.emit())
-        self.picoharp.sigAcquireData.emit()
+        if save_ptu:
+            root_dir = self.folder_path
+        else:
+            root_dir = None
+        self.picoharp.sigAcquireLifetime.emit(acquisition_time_ms, binning_2pN, root_dir)
         #self.sigInterrupt.connect(self.spectrometer_logic().stop)  # Tell interrupt signal how to stop function
 
     def finish_measure_lifetime(self,error):
@@ -429,12 +433,12 @@ class FunctionCatalog(QtCore.QObject):
         self.sigFuncComplete.emit(f"Recorded lifetime. Data saved to {filepath}")
         
     @register(dep='picoharp', params={
+        "acquisition_time_ms": {"type": int, "default": lambda ctx: 10000},
         "windowsize_ps": {"type": int, "default": lambda ctx: 100000},
         "binsize_ps": {"type": int, "default": lambda ctx: 256},
-        "acquisition_time_ms": {"type": int, "default": lambda ctx: 10000},
-        "save_ptu": {"type": bool, "default": lambda ctx: False}
+        "save_ptu": {"type": bool, "default": lambda ctx: False},
     })
-    def pico_measure_G2(self, windowsize_ps, binsize_ps, acquisition_time_ms, save_ptu):
+    def pico_measure_G2(self, acquisition_time_ms, windowsize_ps, binsize_ps, save_ptu):
         # Implementation for recording spectrum
 
         self.picoharp.sigWorkerFinished.connect(self.finish_measure_G2, Qt.QueuedConnection)
@@ -444,7 +448,7 @@ class FunctionCatalog(QtCore.QObject):
         else:
             root_dir = None
 
-        self.picoharp.sigAcquireG2.emit(windowsize_ps, binsize_ps, acquisition_time_ms, root_dir)
+        self.picoharp.sigAcquireG2.emit(acquisition_time_ms, windowsize_ps, binsize_ps, root_dir)
         #self.sigInterrupt.connect(self.spectrometer_logic().stop)  # Tell interrupt signal how to stop function
 
     def finish_measure_G2(self,error):
@@ -660,7 +664,7 @@ class ScriptBuilderGUI(GuiBase):
                 from qudi.gui.automate.custom import pico_snapi
                 import importlib
                 importlib.reload(pico_snapi)
-                self._custom['picoharp'] = pico_snapi.PicoWorker(deviceini=self._picoharp_deviceini)
+                self._custom['picoharp'] = pico_snapi.Picoharp(deviceini=self._picoharp_deviceini)
                 if not self._custom['picoharp']._running:
                     self._custom['picoharp'].startup()
             except Exception as e:
@@ -746,6 +750,7 @@ class ScriptBuilder(QMainWindow):
         self.grid_checkbox = QCheckBox('Enable')
         self.grid_checkbox.setCheckable(False)  #Disabled until grid is populated
         self.folder_btn = gc.QPushButton("Select Folder")
+        self.folder_reset_btn = gc.QPushButton("New Default Folder")
         self.run_btn = gc.QPushButton("Run Script")
         self.stop_btn = gc.QPushButton("Stop Script")
         self.continue_btn = gc.QPushButton("Continue Script")
@@ -757,6 +762,7 @@ class ScriptBuilder(QMainWindow):
         self.delete_btn.clicked.connect(self.delete_function)
         self.grid_btn.clicked.connect(self.create_grid)
         self.folder_btn.clicked.connect(self.select_folder)
+        self.folder_reset_btn.clicked.connect(self.set_default_folder)
         self.run_btn.clicked.connect(self.start_script, Qt.QueuedConnection)
         self.stop_btn.clicked.connect(lambda: self.finish_script(True), Qt.QueuedConnection)
         self.continue_btn.clicked.connect(self.continue_script, Qt.QueuedConnection)
@@ -775,7 +781,10 @@ class ScriptBuilder(QMainWindow):
         right_layout.addLayout(grid_layout)
         grid_layout.addWidget(self.grid_btn)
         grid_layout.addWidget(self.grid_checkbox)
-        right_layout.addWidget(self.folder_btn)
+        folder_layout = QHBoxLayout()
+        right_layout.addLayout(folder_layout)
+        folder_layout.addWidget(self.folder_btn)
+        folder_layout.addWidget(self.folder_reset_btn)
         right_layout.addWidget(self.progress)
         right_layout.addWidget(self.loop_progress)
         right_layout.addWidget(self.run_btn)
@@ -803,6 +812,7 @@ class ScriptBuilder(QMainWindow):
         self.grid_btn.setEnabled(not state)
         self.grid_checkbox.setEnabled(not state)
         self.folder_btn.setEnabled(not state)
+        self.folder_reset_btn.setEnabled(not state)
         self.run_btn.setEnabled(not state)
         if self._continue_possible:
             self.continue_btn.setEnabled(not state)
@@ -884,6 +894,10 @@ class ScriptBuilder(QMainWindow):
         if self.folder_path == "":
             self.folder_path = None
         self.catalog.folder_path = self.folder_path
+
+    def set_default_folder(self):
+        self.folder_path = None
+        QMessageBox.information(self, 'Folder reset','Set to new default folder')
 
     def save_script_prompt(self):
         path, _ = QFileDialog.getSaveFileName(self, "Save Script", filter="JSON (*.json)")
@@ -973,8 +987,8 @@ class ScriptBuilder(QMainWindow):
         if len(self.script)==0:
             return
         
+        self._script_start_time = time.strftime('%Y%m%d_%H%M%S', time.localtime())
         if (self.folder_path is None) or (not os.path.isdir(self.folder_path)):
-            self._script_start_time = time.strftime('%Y%m%d_%H%M%S', time.localtime())
             try:
                 self.folder_path = f'{self.parent.module_default_data_dir}/{self._script_start_time}'
                 self.catalog.folder_path = self.folder_path
