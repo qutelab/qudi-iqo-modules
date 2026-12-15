@@ -16,7 +16,7 @@ class Picoharp(QtCore.QObject):
     sigAcquireLifetime = QtCore.Signal(int,int,str)
     sigAcquireG2 = QtCore.Signal(int,int,int,str)
     sigInterrupt = QtCore.Signal()
-    dummyMode = True  # For testing offline.
+    dummyMode = False  # For testing offline.
 
 
     def __init__(self, deviceini=None):
